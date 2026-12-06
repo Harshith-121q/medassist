@@ -344,9 +344,19 @@ class AuthService {
   }
 
   /**
-   * Public patient registration with Mobile OTP dispatch
+   * Direct patient registration without mobile OTP verification
    */
-  async registerPatient({ name, email, password, phone, dateOfBirth, gender, address }) {
+  async registerPatient({
+    name,
+    email,
+    password,
+    phone,
+    dateOfBirth,
+    gender,
+    address,
+    userAgent,
+    ipAddress
+  }) {
     const cleanEmail = email?.trim().toLowerCase();
     const cleanPhone = phone?.trim();
     if (!cleanEmail) {
@@ -355,32 +365,14 @@ class AuthService {
       throw error;
     }
     if (!cleanPhone) {
-      const error = new Error("Mobile phone number is required for registration and verification");
+      const error = new Error("Mobile number is required for registration");
       error.statusCode = 400;
       throw error;
     }
 
     const existingEmail = await User.findOne({ email: cleanEmail });
-    if (existingEmail && (existingEmail.isPhoneVerified || existingEmail.role !== "PATIENT")) {
-      const error = new Error("User with this email already exists");
-      error.statusCode = 409;
-      throw error;
-    }
-
-    // Check existing phone
-    const existingPhone = await User.findOne({ phone: cleanPhone });
-    if (existingPhone && existingPhone.isPhoneVerified) {
-      const error = new Error("A verified account with this mobile number already exists");
-      error.statusCode = 409;
-      throw error;
-    }
-
-    if (
-      existingEmail &&
-      existingPhone &&
-      String(existingEmail._id) !== String(existingPhone._id)
-    ) {
-      const error = new Error("Another pending account is already using this mobile number");
+    if (existingEmail) {
+      const error = new Error("An account with this email address already exists");
       error.statusCode = 409;
       throw error;
     }
@@ -390,78 +382,44 @@ class AuthService {
     const cleanGender = gender ? String(gender).trim() : undefined;
     const cleanAddress = address !== undefined ? String(address).trim() : undefined;
 
-    let user;
+    const user = await User.create({
+      name: name?.trim(),
+      email: cleanEmail,
+      password: hashedPassword,
+      phone: cleanPhone,
+      role: "PATIENT",
+      accountStatus: "ACTIVE",
+      isActive: true,
+      isEmailVerified: false,
+      isPhoneVerified: false
+    });
+
     let patientProfile;
-    let createdNewUser = false;
-    const unverifiedTarget = existingEmail || (existingPhone && !existingPhone.isPhoneVerified ? existingPhone : null);
-
-    if (unverifiedTarget) {
-      // Re-use unverified patient record with updated details
-      unverifiedTarget.name = name?.trim();
-      unverifiedTarget.email = cleanEmail;
-      unverifiedTarget.phone = cleanPhone;
-      unverifiedTarget.password = hashedPassword;
-      unverifiedTarget.role = "PATIENT";
-      unverifiedTarget.isActive = true;
-      unverifiedTarget.isPhoneVerified = false;
-      user = await unverifiedTarget.save();
-
-      patientProfile = await Patient.findOne({ user: user._id });
-      if (!patientProfile) {
-        const patientId = await generateUniquePatientId();
-        patientProfile = await Patient.create({
-          patientId,
-          user: user._id,
-          phone: cleanPhone,
-          ...(parsedDob && !Number.isNaN(parsedDob.getTime()) ? { dateOfBirth: parsedDob } : {}),
-          ...(cleanGender ? { gender: cleanGender } : {}),
-          ...(cleanAddress ? { address: cleanAddress } : {})
-        });
-      } else {
-        await ensurePatientId(patientProfile);
-        patientProfile.phone = cleanPhone;
-        if (parsedDob && !Number.isNaN(parsedDob.getTime())) patientProfile.dateOfBirth = parsedDob;
-        if (cleanGender) patientProfile.gender = cleanGender;
-        if (cleanAddress !== undefined && cleanAddress !== "") patientProfile.address = cleanAddress;
-        await patientProfile.save();
-      }
-    } else {
-      // Create fresh User record and linked Patient profile
-      user = await User.create({
-        name: name?.trim(),
-        email: cleanEmail,
-        password: hashedPassword,
+    try {
+      const patientId = await generateUniquePatientId();
+      patientProfile = await Patient.create({
+        patientId,
+        user: user._id,
         phone: cleanPhone,
-        role: "PATIENT",
-        isActive: true,
-        isEmailVerified: false,
-        isPhoneVerified: false
+        ...(parsedDob && !Number.isNaN(parsedDob.getTime()) ? { dateOfBirth: parsedDob } : {}),
+        ...(cleanGender ? { gender: cleanGender } : {}),
+        ...(cleanAddress ? { address: cleanAddress } : {})
       });
-      createdNewUser = true;
-
-      try {
-        const patientId = await generateUniquePatientId();
-        patientProfile = await Patient.create({
-          patientId,
-          user: user._id,
-          phone: cleanPhone,
-          ...(parsedDob && !Number.isNaN(parsedDob.getTime()) ? { dateOfBirth: parsedDob } : {}),
-          ...(cleanGender ? { gender: cleanGender } : {}),
-          ...(cleanAddress ? { address: cleanAddress } : {})
-        });
-      } catch (patientErr) {
-        if (createdNewUser) {
-          await User.deleteOne({ _id: user._id }).catch(() => null);
-        }
-        throw patientErr;
-      }
+    } catch (patientErr) {
+      await User.deleteOne({ _id: user._id }).catch(() => null);
+      throw patientErr;
     }
 
-    // Dispatch verification OTP to mobile phone
-    const otpResult = await otpService.sendOtp({
-      phone: cleanPhone,
-      email: user.email,
-      purpose: "PHONE_VERIFICATION"
+    const accessToken = this.generateAccessToken(user);
+    const refreshToken = this.generateRefreshToken(user);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    await this.createSession({
+      userId: user._id,
+      token: refreshToken,
+      expiresAt,
+      userAgent,
+      ipAddress
     });
 
     return {
@@ -470,17 +428,17 @@ class AuthService {
         patientId: patientProfile?.patientId || "",
         name: user.name,
         email: user.email,
-        phone: user.phone,
+        phone: user.phone || "",
         role: user.role,
+        accountStatus: user.accountStatus || "ACTIVE",
         isActive: user.isActive,
         isEmailVerified: user.isEmailVerified,
         isPhoneVerified: user.isPhoneVerified
       },
-      verificationRequired: true,
-      phone: user.phone,
-      expiresInMinutes: otpResult.expiresInMinutes,
-      devOtp: otpResult.devOtp,
-      message: `Registration initiated. A 6-digit verification code has been sent to ${user.phone}.`
+      accessToken,
+      refreshToken,
+      verificationRequired: false,
+      message: "Patient account created successfully."
     };
   }
 
@@ -632,25 +590,6 @@ class AuthService {
     if (!user.isActive || user.accountStatus === "INACTIVE") {
       const error = new Error("Your account has been deactivated. Please contact support.");
       error.statusCode = 403;
-      throw error;
-    }
-
-    // Enforce mobile OTP verification for PATIENT users
-    if (user.role === "PATIENT" && !user.isPhoneVerified) {
-      let otpResult = null;
-      if (user.phone) {
-        otpResult = await otpService.sendOtp({
-          phone: user.phone,
-          email: user.email,
-          purpose: "PHONE_VERIFICATION"
-        }).catch(() => null);
-      }
-
-      const error = new Error("Please verify your mobile number to complete registration and access your account.");
-      error.statusCode = 403;
-      error.requiresPhoneVerification = true;
-      error.phone = user.phone;
-      error.devOtp = otpResult?.devOtp;
       throw error;
     }
 

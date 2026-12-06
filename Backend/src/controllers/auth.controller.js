@@ -18,40 +18,51 @@ const getCookieOptions = (maxAgeMs) => {
 const register = async (req, res) => {
   try {
     const { name, email, password, phone, dateOfBirth, gender, address } = req.body;
+    const userAgent = req.headers["user-agent"] || "";
+    const ipAddress = req.ip || req.connection?.remoteAddress || "";
 
-    const registrationData = await authService.registerPatient({
+    const { user, accessToken, refreshToken, message } = await authService.registerPatient({
       name,
       email,
       password,
       phone,
       dateOfBirth,
       gender,
-      address
+      address,
+      userAgent,
+      ipAddress
     });
 
+    // Establish active authenticated session immediately without OTP step
+    res.cookie("token", accessToken, getCookieOptions(24 * 60 * 60 * 1000));
+    res.cookie("refreshToken", refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000));
+
     await logAudit({
-      userId: registrationData.user?.id,
+      userId: user?.id,
       action: "CREATE",
       resourceType: "User",
-      resourceId: registrationData.user?.id,
-      description: `Patient registration initiated for ${registrationData.user?.email} (${registrationData.user?.patientId || ""})`,
+      resourceId: user?.id,
+      description: `Patient account registered directly for ${user?.email} (${user?.patientId || ""})`,
       req,
       metadata: {
         role: "PATIENT",
-        patientId: registrationData.user?.patientId || ""
+        patientId: user?.patientId || ""
       }
     });
 
     return res.status(201).json({
       success: true,
-      message: registrationData.message || "Registration initiated. Verification OTP sent to mobile.",
-      data: registrationData
+      message: message || "Patient account created successfully",
+      data: {
+        user,
+        token: accessToken
+      }
     });
   } catch (error) {
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
-        message: "An account with this email or phone number already exists"
+        message: "An account with this email address already exists"
       });
     }
     if (error.name === "ValidationError") {

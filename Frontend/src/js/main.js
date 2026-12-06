@@ -331,11 +331,9 @@ function setAuthActiveTab(tab) {
   const registerTab = document.getElementById('tab-register');
   const loginForm = document.getElementById('login-form');
   const registerForm = document.getElementById('register-form');
-  const otpContainer = document.getElementById('otp-verification-container');
   const authTabs = document.querySelector('.auth-tabs');
 
   if (authTabs) authTabs.style.display = 'flex';
-  if (otpContainer) otpContainer.style.display = 'none';
 
   if (tab === 'register') {
     if (loginTab) loginTab.classList.remove('active');
@@ -789,227 +787,6 @@ function initAuthModal() {
     setAuthActiveTab('register');
   });
 
-  // State for pending phone verification
-  let pendingRegistration = { name: '', email: '', phone: '', devOtp: '' };
-  let otpCountdownInterval = null;
-
-  const otpContainer = document.getElementById('otp-verification-container');
-  const otpForm = document.getElementById('otp-form');
-  const otpBoxes = document.querySelectorAll('.otp-input-box');
-  const otpPhoneDisplay = document.getElementById('otp-phone-display');
-  const otpDevHint = document.getElementById('otp-dev-hint');
-  const otpDevCode = document.getElementById('otp-dev-code');
-  const otpTimerText = document.getElementById('otp-timer-text');
-  const otpCountdownEl = document.getElementById('otp-countdown');
-  const btnResendOtp = document.getElementById('btn-resend-otp');
-  const btnBackToRegister = document.getElementById('btn-back-to-register');
-  const authTabs = document.querySelector('.auth-tabs');
-
-  function startOtpCountdown(seconds = 60) {
-    if (otpCountdownInterval) clearInterval(otpCountdownInterval);
-    let remaining = seconds;
-    if (otpTimerText) otpTimerText.style.display = 'inline';
-    if (btnResendOtp) btnResendOtp.style.display = 'none';
-    if (otpCountdownEl) otpCountdownEl.innerText = remaining;
-
-    otpCountdownInterval = setInterval(() => {
-      remaining -= 1;
-      if (otpCountdownEl) otpCountdownEl.innerText = remaining;
-      if (remaining <= 0) {
-        clearInterval(otpCountdownInterval);
-        if (otpTimerText) otpTimerText.style.display = 'none';
-        if (btnResendOtp) btnResendOtp.style.display = 'inline-block';
-      }
-    }, 1000);
-  }
-
-  function showOtpVerificationStep(phone, devOtp, name) {
-    if (loginForm) loginForm.style.display = 'none';
-    if (registerForm) registerForm.style.display = 'none';
-    if (authTabs) authTabs.style.display = 'none';
-    if (otpContainer) otpContainer.style.display = 'block';
-
-    if (otpPhoneDisplay) otpPhoneDisplay.innerText = phone;
-
-    if (devOtp && otpDevHint && otpDevCode) {
-      otpDevHint.style.display = 'block';
-      otpDevCode.innerText = devOtp;
-    } else if (otpDevHint) {
-      otpDevHint.style.display = 'none';
-    }
-
-    otpBoxes.forEach(box => {
-      box.value = '';
-      box.classList.remove('filled', 'error');
-    });
-
-    if (otpBoxes[0]) {
-      setTimeout(() => otpBoxes[0].focus(), 100);
-    }
-
-    startOtpCountdown(60);
-  }
-
-  // OTP Digits interaction (Auto-focus next, backspace support, paste support)
-  otpBoxes.forEach((box, idx) => {
-    box.addEventListener('input', (e) => {
-      box.value = box.value.replace(/\D/g, '');
-      if (box.value) {
-        box.classList.add('filled');
-        if (idx < otpBoxes.length - 1) {
-          otpBoxes[idx + 1].focus();
-        } else {
-          // Check if all filled
-          const allFilled = Array.from(otpBoxes).every(b => b.value.length > 0);
-          if (allFilled && otpForm) {
-            otpForm.requestSubmit();
-          }
-        }
-      } else {
-        box.classList.remove('filled');
-      }
-    });
-
-    box.addEventListener('keydown', (e) => {
-      if (e.key === 'Backspace') {
-        if (!box.value && idx > 0) {
-          otpBoxes[idx - 1].value = '';
-          otpBoxes[idx - 1].classList.remove('filled');
-          otpBoxes[idx - 1].focus();
-        } else {
-          box.value = '';
-          box.classList.remove('filled');
-        }
-      } else if (e.key === 'ArrowLeft' && idx > 0) {
-        otpBoxes[idx - 1].focus();
-      } else if (e.key === 'ArrowRight' && idx < otpBoxes.length - 1) {
-        otpBoxes[idx + 1].focus();
-      }
-    });
-
-    box.addEventListener('paste', (e) => {
-      e.preventDefault();
-      const pasted = (e.clipboardData || window.clipboardData).getData('text');
-      const digits = pasted.replace(/\D/g, '').slice(0, 6);
-      digits.split('').forEach((digit, i) => {
-        if (otpBoxes[i]) {
-          otpBoxes[i].value = digit;
-          otpBoxes[i].classList.add('filled');
-        }
-      });
-      if (digits.length === 6 && otpForm) {
-        otpBoxes[5].focus();
-        otpForm.requestSubmit();
-      } else if (digits.length > 0 && digits.length < 6) {
-        otpBoxes[digits.length]?.focus();
-      }
-    });
-  });
-
-  // Back to registration from OTP
-  if (btnBackToRegister) {
-    btnBackToRegister.addEventListener('click', () => {
-      if (otpCountdownInterval) clearInterval(otpCountdownInterval);
-      setAuthActiveTab('register');
-    });
-  }
-
-  // Resend OTP
-  if (btnResendOtp) {
-    btnResendOtp.addEventListener('click', async () => {
-      btnResendOtp.disabled = true;
-      btnResendOtp.innerText = 'Sending...';
-
-      try {
-        const response = await fetch(`${API_BASE}/auth/resend-otp`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ phone: pendingRegistration.phone })
-        });
-        const data = await response.json();
-
-        if (response.ok && data.success) {
-          startOtpCountdown(60);
-          showToast(data.message || 'New verification code sent to your mobile phone!', 'success');
-          if (data.data?.devOtp) {
-            pendingRegistration.devOtp = data.data.devOtp;
-            if (otpDevCode) otpDevCode.innerText = data.data.devOtp;
-            if (otpDevHint) otpDevHint.style.display = 'block';
-          }
-        } else {
-          showToast(data.message || 'Failed to resend code', 'error');
-        }
-      } catch (err) {
-        console.error('Resend OTP error:', err);
-        showToast('Unable to reach server to resend OTP. Please try again.', 'error');
-      } finally {
-        btnResendOtp.disabled = false;
-        btnResendOtp.innerText = 'Resend OTP';
-      }
-    });
-  }
-
-  // OTP Form Submit
-  if (otpForm) {
-    otpForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const enteredOtp = Array.from(otpBoxes).map(b => b.value.trim()).join('');
-
-      if (enteredOtp.length !== 6) {
-        showToast('Please enter all 6 digits of the OTP code', 'error');
-        otpBoxes.forEach(b => { if (!b.value) b.classList.add('error'); });
-        setTimeout(() => otpBoxes.forEach(b => b.classList.remove('error')), 600);
-        return;
-      }
-
-      const verifyBtn = document.getElementById('btn-verify-otp');
-      if (verifyBtn) {
-        verifyBtn.disabled = true;
-        verifyBtn.innerText = 'Verifying Code...';
-      }
-
-      try {
-        const response = await fetch(`${API_BASE}/auth/verify-otp`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            phone: pendingRegistration.phone,
-            otp: enteredOtp
-          })
-        });
-
-        const data = await response.json();
-
-        if (response.ok && data.success) {
-          if (otpCountdownInterval) clearInterval(otpCountdownInterval);
-          const verifiedUser = data.data.user;
-          lastRenderedRouteKey = '';
-          window.history.replaceState({}, '', getDashboardPathForRole(verifiedUser.role));
-          setAuthenticatedUser(verifiedUser, data.data.token);
-          closeModal('auth-modal');
-          showToast(`Mobile verified! Welcome to MedAssist, ${verifiedUser.name}!`, 'success');
-          registerForm.reset();
-          otpForm.reset();
-          setAuthActiveTab('login');
-        } else {
-          showToast(data.message || 'Incorrect verification code. Please try again.', 'error');
-          otpBoxes.forEach(b => b.classList.add('error'));
-          setTimeout(() => otpBoxes.forEach(b => b.classList.remove('error')), 800);
-        }
-      } catch (err) {
-        console.error('Verify OTP error:', err);
-        showToast('Unable to reach verification server. Please check your connection and try again.', 'error');
-      } finally {
-        if (verifyBtn) {
-          verifyBtn.disabled = false;
-          verifyBtn.innerText = 'Verify Mobile & Complete Registration';
-        }
-      }
-    });
-  }
-
   // Login Submit
   loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1039,14 +816,6 @@ function initAuthModal() {
         closeModal('auth-modal');
         showToast(`Welcome back, ${loggedInUser.name}!`, 'success');
         loginForm.reset();
-      } else if (data.requiresPhoneVerification) {
-        pendingRegistration = {
-          email,
-          phone: data.phone,
-          devOtp: data.devOtp
-        };
-        showOtpVerificationStep(data.phone, data.devOtp);
-        showToast(data.message || 'Please verify your mobile number to complete login.', 'info');
       } else {
         const errMsg = data.message || 'Login failed. Please check your credentials.';
         setAuthInlineError(errMsg);
@@ -1063,51 +832,80 @@ function initAuthModal() {
     }
   });
 
-  // Register Submit (Triggers OTP verification step)
+  // Register Submit (Direct active patient account creation without OTP)
   registerForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     setAuthInlineError('');
     const name = document.getElementById('reg-name').value.trim();
     const email = document.getElementById('reg-email').value.trim();
-    const password = document.getElementById('reg-password').value;
     const phone = document.getElementById('reg-phone').value.trim();
-    const dateOfBirth = document.getElementById('reg-dob')?.value || null;
-    const gender = document.getElementById('reg-gender')?.value || null;
-    const address = document.getElementById('reg-address')?.value.trim() || undefined;
+    const password = document.getElementById('reg-password').value;
+    const confirmPassword = document.getElementById('reg-confirm-password')?.value || '';
     const btn = registerForm.querySelector('button[type="submit"]');
 
-    if (!phone) {
-      const errMsg = 'Please enter your mobile phone number for OTP verification';
+    if (!name || name.length < 2) {
+      const errMsg = 'Please enter your full name (at least 2 characters)';
+      setAuthInlineError(errMsg);
+      showToast(errMsg, 'error');
+      document.getElementById('reg-name')?.focus();
+      return;
+    }
+
+    if (!phone || phone.replace(/\D/g, '').length < 8) {
+      const errMsg = 'Please enter a valid mobile number (at least 8 digits)';
       setAuthInlineError(errMsg);
       showToast(errMsg, 'error');
       document.getElementById('reg-phone')?.focus();
       return;
     }
 
+    if (
+      password.length < 8 ||
+      !/[A-Z]/.test(password) ||
+      !/[a-z]/.test(password) ||
+      !/[0-9]/.test(password) ||
+      !/[^A-Za-z0-9]/.test(password)
+    ) {
+      const errMsg =
+        'Password must be at least 8 characters with uppercase, lowercase, number, and special character';
+      setAuthInlineError(errMsg);
+      showToast(errMsg, 'error');
+      document.getElementById('reg-password')?.focus();
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      const errMsg = 'Password and confirm password do not match';
+      setAuthInlineError(errMsg);
+      showToast(errMsg, 'error');
+      document.getElementById('reg-confirm-password')?.focus();
+      return;
+    }
+
     btn.disabled = true;
-    btn.innerText = 'Sending Verification OTP...';
+    btn.innerText = 'Creating Account...';
 
     try {
       const response = await fetch(`${API_BASE}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ name, email, password, phone, dateOfBirth, gender, address })
+        body: JSON.stringify({ name, email, phone, password, confirmPassword })
       });
 
       const data = await response.json();
 
       if (response.ok && data.success) {
-        pendingRegistration = {
-          name,
-          email,
-          phone,
-          devOtp: data.data?.devOtp
-        };
-        showOtpVerificationStep(phone, data.data?.devOtp, name);
-        showToast(data.message || `Verification OTP sent to ${phone}`, 'success');
+        const registeredUser = data.data.user;
+        lastRenderedRouteKey = '';
+        window.history.replaceState({}, '', getDashboardPathForRole(registeredUser.role));
+        setAuthenticatedUser(registeredUser, data.data.token);
+        closeModal('auth-modal');
+        showToast(`Welcome to MedAssist, ${registeredUser.name}!`, 'success');
+        registerForm.reset();
+        setAuthActiveTab('login');
       } else {
-        const errMsg = data.message || 'Registration failed. Check phone and password requirements.';
+        const errMsg = data.message || 'Registration failed. Please check your details.';
         setAuthInlineError(errMsg);
         showToast(errMsg, 'error');
       }
@@ -1118,7 +916,7 @@ function initAuthModal() {
       showToast(errMsg, 'error');
     } finally {
       btn.disabled = false;
-      btn.innerText = 'Create Patient Account & Get OTP';
+      btn.innerText = 'Create Patient Account';
     }
   });
 }
