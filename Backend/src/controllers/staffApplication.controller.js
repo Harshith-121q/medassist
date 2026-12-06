@@ -11,8 +11,8 @@ const { SPECIALIZATION_TO_DEPARTMENT } = require("../utils/constants");
 
 const STAFF_ROLES = ["ADMIN", "DOCTOR", "RECEPTIONIST", "LAB_TECHNICIAN"];
 
-const buildActivationUrl = (rawToken) => {
-  const base = brevoEmailService.getFrontendBaseUrl();
+const buildActivationUrl = (rawToken, req = null) => {
+  const base = brevoEmailService.getFrontendBaseUrl(req);
   return `${base}/activate-account?token=${encodeURIComponent(rawToken)}`;
 };
 
@@ -348,6 +348,7 @@ const approveApplication = async (req, res) => {
     }
 
     const { rawToken, tokenHash, expiresAt } = authService.generateActivationTokenPair();
+    const activationUrl = buildActivationUrl(rawToken, req);
 
     application.status = "APPROVED";
     application.activationStatus = "PENDING_ACTIVATION";
@@ -362,7 +363,6 @@ const approveApplication = async (req, res) => {
     }
     await application.save();
 
-    const activationUrl = buildActivationUrl(rawToken);
     const emailDelivery = await brevoEmailService.sendApplicationApprovalEmail({
       toEmail: application.email,
       applicantName: application.name,
@@ -407,9 +407,9 @@ const approveApplication = async (req, res) => {
       }
     });
   } catch (error) {
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       success: false,
-      message: "Failed to approve staff application"
+      message: error.statusCode ? error.message : "Failed to approve staff application"
     });
   }
 };
@@ -543,13 +543,14 @@ const regenerateActivationLink = async (req, res) => {
     }
 
     const { rawToken, tokenHash, expiresAt } = authService.generateActivationTokenPair();
+    const activationUrl = buildActivationUrl(rawToken, req);
+
     application.activationStatus = "PENDING_ACTIVATION";
     application.activationTokenHash = tokenHash;
     application.activationTokenExpiresAt = expiresAt;
     application.activationTokenUsedAt = undefined;
     await application.save();
 
-    const activationUrl = buildActivationUrl(rawToken);
     const emailDelivery = await brevoEmailService.sendApplicationApprovalEmail({
       toEmail: application.email,
       applicantName: application.name,
@@ -590,9 +591,9 @@ const regenerateActivationLink = async (req, res) => {
       }
     });
   } catch (error) {
-    return res.status(500).json({
+    return res.status(error.statusCode || 500).json({
       success: false,
-      message: "Failed to regenerate activation link"
+      message: error.statusCode ? error.message : "Failed to regenerate activation link"
     });
   }
 };
@@ -647,7 +648,8 @@ const retryApplicationEmail = async (req, res) => {
       emailDelivery = await brevoEmailService.sendAccountActivationConfirmationEmail({
         toEmail: application.email,
         applicantName: application.name,
-        requestedRole: application.requestedRole
+        requestedRole: application.requestedRole,
+        req
       });
     }
 

@@ -1,4 +1,5 @@
 // Brevo Transactional Email Service (Official REST API v3)
+const env = require("../config/env");
 
 const ROLE_DISPLAY_NAMES = {
   DOCTOR: "Medical Doctor / Clinical Specialist",
@@ -19,8 +20,8 @@ function getPositionLabel(roleOrLabel) {
   return ROLE_DISPLAY_NAMES[roleOrLabel] || roleOrLabel || "Clinical Staff";
 }
 
-function getFrontendBaseUrl() {
-  return (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, "");
+function getFrontendBaseUrl(req = null) {
+  return env.resolveFrontendUrl(req).replace(/\/+$/, "");
 }
 
 function buildBrandedLayout({ heading, badgeText, bodyHtml }) {
@@ -206,9 +207,9 @@ class BrevoEmailService {
     });
   }
 
-  async sendAccountActivationConfirmationEmail({ toEmail, applicantName, requestedRole }) {
+  async sendAccountActivationConfirmationEmail({ toEmail, applicantName, requestedRole, req = null }) {
     const positionLabel = getPositionLabel(requestedRole);
-    const loginUrl = `${getFrontendBaseUrl()}/`;
+    const loginUrl = `${getFrontendBaseUrl(req)}/`;
     const htmlContent = buildBrandedLayout({
       badgeText: "Account Activated",
       heading: "Your MedAssist Staff Account Is Ready",
@@ -298,10 +299,11 @@ class BrevoEmailService {
     });
   }
 
-  async sendClinicalDocumentEmail({ toEmail, patientName, kind = "PRESCRIPTION", summary = "" }) {
+  async sendClinicalDocumentEmail({ toEmail, patientName, kind = "PRESCRIPTION", summary = "", req = null }) {
     const isRx = kind === "PRESCRIPTION";
     const badgeText = isRx ? "New Prescription" : "Verified Lab Report";
     const heading = isRx ? "New Digital Prescription Available" : "Verified Lab Report Released";
+    const portalUrl = `${getFrontendBaseUrl(req)}/`;
     const htmlContent = buildBrandedLayout({
       badgeText,
       heading,
@@ -309,7 +311,7 @@ class BrevoEmailService {
         <p style="margin:0 0 14px;">Hello <strong style="color:#ffffff;">${escapeHtml(patientName)}</strong>,</p>
         <p style="margin:0 0 14px;">${escapeHtml(summary || (isRx ? "Your physician has issued a digital prescription in your MedAssist portal." : "Your diagnostic laboratory report has been verified and released to your portal."))}</p>
         <div style="margin:20px 0;text-align:center;">
-          <a href="${escapeHtml(getFrontendBaseUrl())}/" style="display:inline-block;padding:11px 22px;background:linear-gradient(135deg,#0284c7,#10b981);color:#ffffff;font-weight:700;text-decoration:none;border-radius:10px;">
+          <a href="${escapeHtml(portalUrl)}" style="display:inline-block;padding:11px 22px;background:linear-gradient(135deg,#0284c7,#10b981);color:#ffffff;font-weight:700;text-decoration:none;border-radius:10px;">
             Open Patient Portal
           </a>
         </div>

@@ -355,7 +355,8 @@ const verifyAndReleaseResult = async (req, res) => {
         toEmail: patientUser.email,
         patientName: patientUser.name || "Patient",
         kind: "LAB_REPORT",
-        summary: `Your diagnostic report (${order.tests.map((t) => t.testName).join(", ")}) has been verified and released in your MedAssist Patient Portal.`
+        summary: `Your diagnostic report (${order.tests.map((t) => t.testName).join(", ")}) has been verified and released in your MedAssist Patient Portal.`,
+        req
       });
     }
 

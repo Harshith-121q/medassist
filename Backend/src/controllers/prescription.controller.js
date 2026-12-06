@@ -111,7 +111,8 @@ const createPrescription = async (req, res) => {
         toEmail: patientUser.email,
         patientName: patientUser.name || "Patient",
         kind: "PRESCRIPTION",
-        summary: `Dr. ${doctor.user?.name || "Physician"} added a digital prescription (${medicines.length} medication(s)) to your MedAssist Patient Portal.`
+        summary: `Dr. ${doctor.user?.name || "Physician"} added a digital prescription (${medicines.length} medication(s)) to your MedAssist Patient Portal.`,
+        req
       });
     }
 

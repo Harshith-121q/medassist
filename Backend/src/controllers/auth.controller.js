@@ -354,7 +354,8 @@ const activateAccount = async (req, res) => {
     const emailDelivery = await brevoEmailService.sendAccountActivationConfirmationEmail({
       toEmail: activatedUser.email,
       applicantName: activatedUser.name,
-      requestedRole: activatedUser.role
+      requestedRole: activatedUser.role,
+      req
     });
 
     await logAudit({

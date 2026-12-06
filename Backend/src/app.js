@@ -55,14 +55,14 @@ const allowedOrigins = [
   "https://medassist-r44itnetv-harshithkumarlingampally35-1947s-projects.vercel.app"
 ];
 
-if (process.env.CLIENT_URL) {
-  process.env.CLIENT_URL.split(",").forEach((url) => {
-    const trimmed = url.trim();
+[process.env.CLIENT_URL, process.env.FRONTEND_URL].filter(Boolean).forEach((list) => {
+  list.split(",").forEach((url) => {
+    const trimmed = url.trim().replace(/\/+$/, "");
     if (trimmed && !allowedOrigins.includes(trimmed)) {
       allowedOrigins.push(trimmed);
     }
   });
-}
+});
 
 // Middlewares
 app.use(
