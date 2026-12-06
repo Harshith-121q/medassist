@@ -18,45 +18,35 @@ const getCookieOptions = (maxAgeMs) => {
 const register = async (req, res) => {
   try {
     const { name, email, password, phone, dateOfBirth, gender, address } = req.body;
-    const userAgent = req.headers["user-agent"] || "";
-    const ipAddress = req.ip || req.connection?.remoteAddress || "";
 
-    const { user, accessToken, refreshToken, message } = await authService.registerPatient({
+    const registrationData = await authService.registerPatient({
       name,
       email,
       password,
       phone,
       dateOfBirth,
       gender,
-      address,
-      userAgent,
-      ipAddress
+      address
     });
 
-    // Establish active authenticated session immediately without OTP step
-    res.cookie("token", accessToken, getCookieOptions(24 * 60 * 60 * 1000));
-    res.cookie("refreshToken", refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000));
-
     await logAudit({
-      userId: user?.id,
+      userId: registrationData.user?.id,
       action: "CREATE",
       resourceType: "User",
-      resourceId: user?.id,
-      description: `Patient account registered directly for ${user?.email} (${user?.patientId || ""})`,
+      resourceId: registrationData.user?.id,
+      description: `Patient registration initiated for ${registrationData.user?.email} (awaiting Email OTP verification)`,
       req,
       metadata: {
         role: "PATIENT",
-        patientId: user?.patientId || ""
+        patientId: registrationData.user?.patientId || "",
+        emailSent: registrationData.emailSent
       }
     });
 
     return res.status(201).json({
       success: true,
-      message: message || "Patient account created successfully",
-      data: {
-        user,
-        token: accessToken
-      }
+      message: registrationData.message || "Verification OTP sent to your email address.",
+      data: registrationData
     });
   } catch (error) {
     if (error.code === 11000) {
@@ -85,25 +75,32 @@ const register = async (req, res) => {
 
 const verifyOtp = async (req, res) => {
   try {
-    const { phone, otp } = req.body;
+    const { email, phone, otp } = req.body;
     const userAgent = req.headers["user-agent"] || "";
     const ipAddress = req.ip || req.connection?.remoteAddress || "";
 
-    const { user, accessToken, refreshToken } = await authService.verifyPhoneOtp({
-      phone,
-      otp,
-      userAgent,
-      ipAddress
-    });
+    const { user, accessToken, refreshToken } = email
+      ? await authService.verifyEmailOtp({ email, otp, userAgent, ipAddress })
+      : await authService.verifyPhoneOtp({ phone, otp, userAgent, ipAddress });
 
     // 1 day for access token cookie
     res.cookie("token", accessToken, getCookieOptions(24 * 60 * 60 * 1000));
     // 7 days for refresh token cookie
     res.cookie("refreshToken", refreshToken, getCookieOptions(7 * 24 * 60 * 60 * 1000));
 
+    await logAudit({
+      userId: user?.id,
+      action: "UPDATE",
+      resourceType: "User",
+      resourceId: user?.id,
+      description: `${email ? "Email" : "Mobile"} OTP verified for ${user?.email}`,
+      req,
+      metadata: { method: email ? "EMAIL_OTP" : "PHONE_OTP", role: user?.role }
+    });
+
     return res.status(200).json({
       success: true,
-      message: "Mobile number verified and login successful",
+      message: email ? "Email verified and login successful" : "Mobile number verified and login successful",
       data: {
         user,
         token: accessToken
@@ -122,8 +119,10 @@ const verifyOtp = async (req, res) => {
 
 const resendOtp = async (req, res) => {
   try {
-    const { phone } = req.body;
-    const result = await authService.resendPhoneOtp({ phone });
+    const { email, phone } = req.body;
+    const result = email
+      ? await authService.resendEmailOtp({ email })
+      : await authService.resendPhoneOtp({ phone });
 
     return res.status(200).json({
       success: true,
@@ -184,7 +183,9 @@ const login = async (req, res) => {
     return res.status(statusCode).json({
       success: false,
       message,
+      requiresEmailVerification: error.requiresEmailVerification || false,
       requiresPhoneVerification: error.requiresPhoneVerification || false,
+      email: error.email,
       phone: error.phone,
       devOtp: error.devOtp
     });

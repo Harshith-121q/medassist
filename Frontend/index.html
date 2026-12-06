@@ -866,13 +866,65 @@
         </div>
 
         <button type="submit" class="btn btn-accent" style="width: 100%; padding: 13px; margin-top: 8px;">
-          Create Patient Account
+          Create Account &amp; Send Email OTP
         </button>
 
         <p style="text-align: center; font-size: 0.8rem; color: var(--text-muted); margin-top: 16px;">
-          Complete your profile anytime inside the Patient Portal after registration.
+          A 6-digit verification code will be sent to your email address to activate portal access.
         </p>
       </form>
+
+      <!-- Email OTP Verification Form / Step -->
+      <div id="otp-verification-container" style="display: none;">
+        <div style="text-align: center; margin-bottom: 20px;">
+          <div style="width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(16, 185, 129, 0.2)); border: 1px solid rgba(56, 189, 248, 0.3); display: inline-flex; align-items: center; justify-content: center; color: #38bdf8; margin-bottom: 12px; box-shadow: 0 0 20px rgba(14, 165, 233, 0.25);">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+              <polyline points="22,6 12,13 2,6"/>
+            </svg>
+          </div>
+          <h3 style="font-size: 1.35rem; font-weight: 800; margin-bottom: 6px;">Verify Email Address</h3>
+          <p style="color: var(--text-secondary); font-size: 0.875rem; line-height: 1.5;">
+            We sent a 6-digit verification code to<br/>
+            <b id="otp-email-display" style="color: #38bdf8; font-size: 0.95rem;">jane.doe@example.com</b>
+          </p>
+          <div id="otp-dev-hint" style="display: none; margin-top: 10px; padding: 8px 12px; background: rgba(16, 185, 129, 0.15); border: 1px dashed rgba(16, 185, 129, 0.4); border-radius: 8px; font-size: 0.85rem; color: #10b981;">
+            <span id="otp-dev-text">Verification OTP Code:</span> <b id="otp-dev-code" style="letter-spacing: 2px; font-size: 1rem; color: #38bdf8;"></b>
+          </div>
+        </div>
+
+        <form id="otp-form">
+          <div class="form-group" style="margin-bottom: 20px;">
+            <label class="form-label" style="text-align: center; display: block; margin-bottom: 10px;">Enter 6-Digit Email Code</label>
+            <div class="otp-inputs-wrapper">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-input-box" data-idx="0" required autocomplete="one-time-code">
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-input-box" data-idx="1" required>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-input-box" data-idx="2" required>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-input-box" data-idx="3" required>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-input-box" data-idx="4" required>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="otp-input-box" data-idx="5" required>
+            </div>
+          </div>
+
+          <button type="submit" id="btn-verify-otp" class="btn btn-primary" style="width: 100%; padding: 13px;">
+            Verify Email &amp; Continue
+          </button>
+
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-top: 18px; font-size: 0.85rem;">
+            <button type="button" id="btn-back-to-register" style="color: var(--text-secondary); background: none; border: none; cursor: pointer; display: flex; align-items: center; gap: 4px; font-weight: 500;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+              Edit Email
+            </button>
+
+            <div>
+              <span id="otp-timer-text" style="color: var(--text-muted);">Resend in <b id="otp-countdown" style="color: #38bdf8;">60</b>s</span>
+              <button type="button" id="btn-resend-otp" style="display: none; background: none; border: none; color: #38bdf8; font-weight: 700; cursor: pointer; text-decoration: underline;">
+                Resend OTP
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 

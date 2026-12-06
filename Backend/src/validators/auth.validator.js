@@ -63,23 +63,47 @@ const registerSchema = z
     path: ["confirmPassword"]
   });
 
-const verifyOtpSchema = z.object({
-  phone: z
-    .string({ required_error: "Mobile phone number is required" })
-    .trim()
-    .min(8, "Valid mobile number is required"),
-  otp: z
-    .string({ required_error: "Verification OTP code is required" })
-    .trim()
-    .length(6, "Verification code must be exactly 6 digits")
-});
+const verifyOtpSchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .email("Please provide a valid email address")
+      .toLowerCase()
+      .optional(),
+    phone: z
+      .string()
+      .trim()
+      .min(8, "Valid mobile number is required")
+      .optional(),
+    otp: z
+      .string({ required_error: "Verification OTP code is required" })
+      .trim()
+      .length(6, "Verification code must be exactly 6 digits")
+  })
+  .refine((data) => Boolean(data.email || data.phone), {
+    message: "Email address or phone number is required",
+    path: ["email"]
+  });
 
-const resendOtpSchema = z.object({
-  phone: z
-    .string({ required_error: "Mobile phone number is required" })
-    .trim()
-    .min(8, "Valid mobile number is required")
-});
+const resendOtpSchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .email("Please provide a valid email address")
+      .toLowerCase()
+      .optional(),
+    phone: z
+      .string()
+      .trim()
+      .min(8, "Valid mobile number is required")
+      .optional()
+  })
+  .refine((data) => Boolean(data.email || data.phone), {
+    message: "Email address or phone number is required",
+    path: ["email"]
+  });
 
 const loginSchema = z.object({
   email: z

@@ -344,7 +344,7 @@ class AuthService {
   }
 
   /**
-   * Direct patient registration without mobile OTP verification
+   * Patient registration with 6-digit Email OTP dispatch via Brevo
    */
   async registerPatient({
     name,
@@ -353,9 +353,7 @@ class AuthService {
     phone,
     dateOfBirth,
     gender,
-    address,
-    userAgent,
-    ipAddress
+    address
   }) {
     const cleanEmail = email?.trim().toLowerCase();
     const cleanPhone = phone?.trim();
@@ -371,7 +369,7 @@ class AuthService {
     }
 
     const existingEmail = await User.findOne({ email: cleanEmail });
-    if (existingEmail) {
+    if (existingEmail && (existingEmail.isEmailVerified || existingEmail.role !== "PATIENT")) {
       const error = new Error("An account with this email address already exists");
       error.statusCode = 409;
       throw error;
@@ -382,33 +380,121 @@ class AuthService {
     const cleanGender = gender ? String(gender).trim() : undefined;
     const cleanAddress = address !== undefined ? String(address).trim() : undefined;
 
-    const user = await User.create({
-      name: name?.trim(),
-      email: cleanEmail,
-      password: hashedPassword,
-      phone: cleanPhone,
-      role: "PATIENT",
-      accountStatus: "ACTIVE",
-      isActive: true,
-      isEmailVerified: false,
-      isPhoneVerified: false
+    let user;
+    let patientProfile;
+
+    if (existingEmail) {
+      // Allow unverified patient to re-register and refresh pending details before Email OTP confirmation
+      existingEmail.name = name?.trim();
+      existingEmail.phone = cleanPhone;
+      existingEmail.password = hashedPassword;
+      existingEmail.role = "PATIENT";
+      existingEmail.accountStatus = "ACTIVE";
+      existingEmail.isActive = true;
+      existingEmail.isEmailVerified = false;
+      user = await existingEmail.save();
+
+      patientProfile = await Patient.findOne({ user: user._id });
+      if (!patientProfile) {
+        const patientId = await generateUniquePatientId();
+        patientProfile = await Patient.create({
+          patientId,
+          user: user._id,
+          phone: cleanPhone,
+          ...(parsedDob && !Number.isNaN(parsedDob.getTime()) ? { dateOfBirth: parsedDob } : {}),
+          ...(cleanGender ? { gender: cleanGender } : {}),
+          ...(cleanAddress ? { address: cleanAddress } : {})
+        });
+      } else {
+        await ensurePatientId(patientProfile);
+        patientProfile.phone = cleanPhone;
+        if (parsedDob && !Number.isNaN(parsedDob.getTime())) patientProfile.dateOfBirth = parsedDob;
+        if (cleanGender) patientProfile.gender = cleanGender;
+        if (cleanAddress !== undefined && cleanAddress !== "") patientProfile.address = cleanAddress;
+        await patientProfile.save();
+      }
+    } else {
+      user = await User.create({
+        name: name?.trim(),
+        email: cleanEmail,
+        password: hashedPassword,
+        phone: cleanPhone,
+        role: "PATIENT",
+        accountStatus: "ACTIVE",
+        isActive: true,
+        isEmailVerified: false,
+        isPhoneVerified: false
+      });
+
+      try {
+        const patientId = await generateUniquePatientId();
+        patientProfile = await Patient.create({
+          patientId,
+          user: user._id,
+          phone: cleanPhone,
+          ...(parsedDob && !Number.isNaN(parsedDob.getTime()) ? { dateOfBirth: parsedDob } : {}),
+          ...(cleanGender ? { gender: cleanGender } : {}),
+          ...(cleanAddress ? { address: cleanAddress } : {})
+        });
+      } catch (patientErr) {
+        await User.deleteOne({ _id: user._id }).catch(() => null);
+        throw patientErr;
+      }
+    }
+
+    const otpResult = await otpService.sendEmailOtp({
+      email: user.email,
+      name: user.name,
+      purpose: "EMAIL_VERIFICATION"
     });
 
-    let patientProfile;
-    try {
-      const patientId = await generateUniquePatientId();
-      patientProfile = await Patient.create({
-        patientId,
-        user: user._id,
-        phone: cleanPhone,
-        ...(parsedDob && !Number.isNaN(parsedDob.getTime()) ? { dateOfBirth: parsedDob } : {}),
-        ...(cleanGender ? { gender: cleanGender } : {}),
-        ...(cleanAddress ? { address: cleanAddress } : {})
-      });
-    } catch (patientErr) {
-      await User.deleteOne({ _id: user._id }).catch(() => null);
-      throw patientErr;
+    return {
+      user: {
+        id: user._id,
+        patientId: patientProfile?.patientId || "",
+        name: user.name,
+        email: user.email,
+        phone: user.phone || "",
+        role: user.role,
+        accountStatus: user.accountStatus || "ACTIVE",
+        isActive: user.isActive,
+        isEmailVerified: user.isEmailVerified,
+        isPhoneVerified: user.isPhoneVerified
+      },
+      verificationRequired: true,
+      email: user.email,
+      expiresInMinutes: otpResult.expiresInMinutes,
+      emailSent: otpResult.emailSent,
+      devOtp: otpResult.devOtp,
+      message: otpResult.message
+    };
+  }
+
+  /**
+   * Verify 6-digit Email OTP and establish authenticated patient session
+   */
+  async verifyEmailOtp({ email, otp, userAgent, ipAddress }) {
+    const cleanEmail = email?.trim().toLowerCase();
+
+    await otpService.verifyEmailOtp({
+      email: cleanEmail,
+      otp,
+      purpose: "EMAIL_VERIFICATION"
+    });
+
+    const user = await User.findOne({ email: cleanEmail });
+    if (!user) {
+      const error = new Error("User account associated with this email was not found");
+      error.statusCode = 404;
+      throw error;
     }
+
+    user.isEmailVerified = true;
+    user.accountStatus = "ACTIVE";
+    user.isActive = true;
+    await user.save();
+
+    const patientProfile = await Patient.findOne({ user: user._id }).select("patientId").lean();
 
     const accessToken = this.generateAccessToken(user);
     const refreshToken = this.generateRefreshToken(user);
@@ -436,9 +522,48 @@ class AuthService {
         isPhoneVerified: user.isPhoneVerified
       },
       accessToken,
-      refreshToken,
-      verificationRequired: false,
-      message: "Patient account created successfully."
+      refreshToken
+    };
+  }
+
+  /**
+   * Resend Email Verification OTP
+   */
+  async resendEmailOtp({ email }) {
+    if (!email) {
+      const error = new Error("Email address is required");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: cleanEmail });
+    if (!user) {
+      const error = new Error("No account found with this email address");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (user.isEmailVerified) {
+      return {
+        success: true,
+        alreadyVerified: true,
+        message: "This email address is already verified. You can sign in."
+      };
+    }
+
+    const result = await otpService.sendEmailOtp({
+      email: cleanEmail,
+      name: user.name,
+      purpose: "EMAIL_VERIFICATION"
+    });
+
+    return {
+      success: true,
+      email: cleanEmail,
+      emailSent: result.emailSent,
+      message: result.message,
+      devOtp: result.devOtp
     };
   }
 
@@ -590,6 +715,26 @@ class AuthService {
     if (!user.isActive || user.accountStatus === "INACTIVE") {
       const error = new Error("Your account has been deactivated. Please contact support.");
       error.statusCode = 403;
+      throw error;
+    }
+
+    // Require email OTP verification before unverified patients can sign in
+    if (user.role === "PATIENT" && !user.isEmailVerified) {
+      const otpResult = await otpService
+        .sendEmailOtp({
+          email: user.email,
+          name: user.name,
+          purpose: "EMAIL_VERIFICATION"
+        })
+        .catch(() => null);
+
+      const error = new Error(
+        "Please verify your email address using the 6-digit OTP sent to your email."
+      );
+      error.statusCode = 403;
+      error.requiresEmailVerification = true;
+      error.email = user.email;
+      error.devOtp = otpResult?.devOtp;
       throw error;
     }
 

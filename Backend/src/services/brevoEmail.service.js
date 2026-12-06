@@ -324,6 +324,32 @@ class BrevoEmailService {
       event: isRx ? "PRESCRIPTION_AVAILABLE" : "LAB_REPORT_RELEASED"
     });
   }
+
+  async sendPatientEmailOtp({ toEmail, patientName, otpCode, expiresInMinutes = 10 }) {
+    const htmlContent = buildBrandedLayout({
+      badgeText: "Email Verification OTP",
+      heading: "Verify Your MedAssist Email Address",
+      bodyHtml: `
+        <p style="margin:0 0 14px;">Hello <strong style="color:#ffffff;">${escapeHtml(patientName || "Patient")}</strong>,</p>
+        <p style="margin:0 0 16px;">Use the 6-digit verification code below to verify your email address and complete your MedAssist patient registration:</p>
+        <div style="margin:22px 0;text-align:center;">
+          <div style="display:inline-block;padding:14px 28px;border-radius:12px;background:#152244;border:1px solid rgba(56,189,248,0.45);font-size:28px;font-weight:800;letter-spacing:8px;color:#38bdf8;">
+            ${escapeHtml(otpCode)}
+          </div>
+        </div>
+        <p style="margin:0 0 10px;color:#94a3b8;font-size:13.5px;">This verification code expires in <strong style="color:#ffffff;">${expiresInMinutes} minutes</strong> and works for a single verification attempt.</p>
+        <p style="margin:0;color:#64748b;font-size:12.5px;">If you did not create a MedAssist account, you can safely ignore this email.</p>
+      `
+    });
+
+    return this.sendTransactionalEmail({
+      toEmail,
+      toName: patientName || toEmail,
+      subject: "MedAssist — Your Email Verification Code",
+      htmlContent,
+      event: "PATIENT_EMAIL_OTP"
+    });
+  }
 }
 
 module.exports = new BrevoEmailService();

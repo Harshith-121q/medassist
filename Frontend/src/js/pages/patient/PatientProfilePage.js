@@ -47,7 +47,7 @@ export async function renderPatientProfile(outlet) {
             <div class="portal-panel-title">Personal & Contact Details</div>
             <div class="portal-panel-sub">Keep your contact and emergency details up to date</div>
           </div>
-          <span class="portal-status-pill success">${p.isPhoneVerified ? 'Phone Verified' : 'Patient'}</span>
+          <span class="portal-status-pill success">${p.isEmailVerified ? 'Email Verified' : 'Patient'}</span>
         </div>
         <form class="portal-panel-body" id="patient-profile-form">
           <div class="portal-form-grid">

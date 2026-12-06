@@ -4,14 +4,14 @@ const otpSchema = new mongoose.Schema(
   {
     phone: {
       type: String,
-      required: [true, "Phone number is required"],
       trim: true,
       index: true
     },
     email: {
       type: String,
       trim: true,
-      lowercase: true
+      lowercase: true,
+      index: true
     },
     otp: {
       type: String,
@@ -20,8 +20,8 @@ const otpSchema = new mongoose.Schema(
     },
     purpose: {
       type: String,
-      enum: ["PHONE_VERIFICATION", "PASSWORD_RESET", "LOGIN_2FA"],
-      default: "PHONE_VERIFICATION"
+      enum: ["EMAIL_VERIFICATION", "PHONE_VERIFICATION", "PASSWORD_RESET", "LOGIN_2FA"],
+      default: "EMAIL_VERIFICATION"
     },
     attempts: {
       type: Number,
