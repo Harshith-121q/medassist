@@ -337,6 +337,7 @@ const verifyActivation = async (req, res) => {
     const statusCode = error.statusCode || 500;
     return res.status(statusCode).json({
       success: false,
+      code: error.errorCode || undefined,
       message: error.statusCode ? error.message : "Failed to verify activation token"
     });
   }
@@ -389,6 +390,7 @@ const activateAccount = async (req, res) => {
     const statusCode = error.statusCode || 500;
     return res.status(statusCode).json({
       success: false,
+      code: error.errorCode || undefined,
       message: error.statusCode ? error.message : "Failed to activate account"
     });
   }

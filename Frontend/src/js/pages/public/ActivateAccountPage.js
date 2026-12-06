@@ -72,6 +72,27 @@ export async function renderActivateAccountPage(portalRoot, { onOpenLogin }) {
   });
 
   if (!verifyRes.ok || !verifyRes.data) {
+    const code = verifyRes.raw?.code || '';
+    const isNetworkOrServerDown = verifyRes.networkError || verifyRes.status === 0 || verifyRes.status >= 500;
+    const isAlreadyUsed = code === 'TOKEN_ALREADY_USED' || verifyRes.status === 409;
+    const isExpired = code === 'TOKEN_EXPIRED' || verifyRes.status === 410;
+    const isRejected = code === 'APPLICATION_REJECTED' || verifyRes.status === 403;
+
+    let heading = 'Activation Link Unavailable';
+    let detail =
+      verifyRes.message || 'This activation link is invalid, expired, or has already been used.';
+    if (isNetworkOrServerDown) {
+      heading = 'Activation Server Unreachable';
+      detail =
+        'Unable to reach the MedAssist activation service (the server may be waking up or your connection was interrupted). Click Retry Verification below.';
+    } else if (isAlreadyUsed) {
+      heading = 'Account Already Activated';
+    } else if (isExpired) {
+      heading = 'Activation Link Expired';
+    } else if (isRejected) {
+      heading = 'Application Not Approved';
+    }
+
     portalRoot.innerHTML = `
       <div class="portal-fullscreen-state">
         <div class="portal-fullscreen-card">
@@ -80,16 +101,27 @@ export async function renderActivateAccountPage(portalRoot, { onOpenLogin }) {
               <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
             </svg>
           </div>
-          <h2 class="portal-state-title" style="font-size: 1.3rem;">Activation Link Unavailable</h2>
+          <h2 class="portal-state-title" style="font-size: 1.3rem;">${escapeHtml(heading)}</h2>
           <p class="portal-state-desc" style="margin: 10px auto 18px;">
-            ${escapeHtml(verifyRes.message || 'This activation link is invalid, expired, or has already been used.')}
+            ${escapeHtml(detail)}
           </p>
-          <button type="button" class="btn btn-primary" id="act-back-home" style="padding: 10px 20px;">
-            Go to MedAssist Home
-          </button>
+          <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+            ${isNetworkOrServerDown ? '<button type="button" class="btn btn-primary" id="act-retry-verify" style="padding: 10px 20px;">Retry Verification</button>' : ''}
+            ${isAlreadyUsed ? '<button type="button" class="btn btn-primary" id="act-existing-login" style="padding: 10px 20px;">Sign In to MedAssist</button>' : ''}
+            <button type="button" class="${isNetworkOrServerDown || isAlreadyUsed ? 'btn btn-secondary' : 'btn btn-primary'}" id="act-back-home" style="padding: 10px 20px;">
+              Go to MedAssist Home
+            </button>
+          </div>
         </div>
       </div>
     `;
+    document.getElementById('act-retry-verify')?.addEventListener('click', () =>
+      renderActivateAccountPage(portalRoot, { onOpenLogin })
+    );
+    document.getElementById('act-existing-login')?.addEventListener('click', () => {
+      navigate('/', { replace: true });
+      if (onOpenLogin) onOpenLogin();
+    });
     document.getElementById('act-back-home')?.addEventListener('click', () => navigate('/', { replace: true }));
     return;
   }
@@ -244,8 +276,10 @@ export async function renderActivateAccountPage(portalRoot, { onOpenLogin }) {
   passInput?.addEventListener('input', updateStrengthUI);
   confirmInput?.addEventListener('input', updateStrengthUI);
 
+  let isActivating = false;
   document.getElementById('activate-account-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (isActivating) return;
     setActivationError('');
     const phone = phoneInput.value.trim();
     const pwd = passInput.value;
@@ -274,6 +308,7 @@ export async function renderActivateAccountPage(portalRoot, { onOpenLogin }) {
       return;
     }
 
+    isActivating = true;
     const submitBtn = document.getElementById('act-submit-btn');
     submitBtn.disabled = true;
     submitBtn.textContent = 'Activating Account...';
@@ -295,7 +330,7 @@ export async function renderActivateAccountPage(portalRoot, { onOpenLogin }) {
             </div>
             <h2 class="portal-state-title" style="font-size: 1.35rem;">Account Activated</h2>
             <p class="portal-state-desc" style="margin: 10px auto 18px;">
-              Your <strong>${escapeHtml(res.data.role)}</strong> account (<strong>${escapeHtml(res.data.email)}</strong>) is now <strong>ACTIVE</strong>. Sign in with your email and newly created password.
+              Your <strong>${escapeHtml(res.data.role)}</strong> account (<strong>${escapeHtml(res.data.email)}</strong>) is now <strong>ACTIVE</strong>. Sign in with your email and newly created password to open your dashboard.
             </p>
             <button type="button" class="btn btn-primary" id="act-go-login" style="padding: 11px 22px;">
               Sign In to MedAssist
@@ -308,9 +343,12 @@ export async function renderActivateAccountPage(portalRoot, { onOpenLogin }) {
         if (onOpenLogin) onOpenLogin();
       });
     } else {
+      isActivating = false;
       submitBtn.disabled = false;
       submitBtn.textContent = 'Activate Account';
-      const errMsg = res.message || 'Failed to activate account.';
+      const errMsg = res.networkError
+        ? 'Network error while activating account. Please retry in a few seconds.'
+        : res.message || 'Failed to activate account.';
       setActivationError(errMsg);
       window.showToast?.(errMsg, 'error');
     }

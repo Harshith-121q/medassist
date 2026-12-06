@@ -43,46 +43,69 @@ class AuthService {
    * Verify a staff account activation token without consuming it
    */
   async verifyActivationToken(rawToken) {
-    if (!rawToken || typeof rawToken !== "string") {
-      const error = new Error("Activation token is required");
+    if (!rawToken || typeof rawToken !== "string" || rawToken.trim().length < 32) {
+      const error = new Error("Activation token is missing or malformed. Please open the full link from your approval email.");
       error.statusCode = 400;
+      error.errorCode = "TOKEN_INVALID";
       throw error;
     }
 
-    const tokenHash = this.hashActivationToken(rawToken.trim());
+    const cleanToken = rawToken.trim();
+    if (!/^[a-f0-9]{32,128}$/i.test(cleanToken)) {
+      const error = new Error("Activation token format is invalid. Please request a fresh activation email from your administrator.");
+      error.statusCode = 400;
+      error.errorCode = "TOKEN_INVALID";
+      throw error;
+    }
+
+    const tokenHash = this.hashActivationToken(cleanToken);
     const application = await StaffApplication.findOne({ activationTokenHash: tokenHash }).select(
       "+activationTokenHash +activationTokenExpiresAt +activationTokenUsedAt"
     );
 
     if (!application) {
-      const error = new Error("Invalid or already used activation link");
+      const error = new Error(
+        "This activation link is invalid or has been replaced by a newer activation email. Please check your latest approval email or ask your administrator to resend the link."
+      );
       error.statusCode = 400;
+      error.errorCode = "TOKEN_NOT_FOUND";
+      throw error;
+    }
+
+    if (application.status === "REJECTED") {
+      const error = new Error("This staff application was rejected and is not eligible for account activation.");
+      error.statusCode = 403;
+      error.errorCode = "APPLICATION_REJECTED";
       throw error;
     }
 
     if (application.status !== "APPROVED") {
-      const error = new Error("This staff application is not approved for activation");
+      const error = new Error("This staff application has not been approved for activation.");
       error.statusCode = 403;
+      error.errorCode = "APPLICATION_NOT_APPROVED";
       throw error;
     }
 
     if (application.activationTokenUsedAt || application.activationStatus === "ACTIVE") {
-      const error = new Error("This activation link has already been used");
-      error.statusCode = 400;
+      const error = new Error("This staff account has already been activated. Please sign in with your email and password.");
+      error.statusCode = 409;
+      error.errorCode = "TOKEN_ALREADY_USED";
       throw error;
     }
 
     if (!application.activationTokenExpiresAt || new Date() > application.activationTokenExpiresAt) {
       const error = new Error(
-        "This activation link has expired. Please contact your clinic administrator for a new link."
+        "This activation link has expired. Please contact your clinic administrator for a new activation link."
       );
       error.statusCode = 410;
+      error.errorCode = "TOKEN_EXPIRED";
       throw error;
     }
 
     return {
       name: application.name,
       email: application.email,
+      requestedRole: application.requestedRole,
       referenceId: application.referenceId || "",
       expiresAt: application.activationTokenExpiresAt
     };
@@ -99,7 +122,15 @@ class AuthService {
       throw error;
     }
 
-    const tokenHash = this.hashActivationToken(token.trim());
+    const cleanToken = String(token || "").trim();
+    if (!/^[a-f0-9]{32,128}$/i.test(cleanToken)) {
+      const error = new Error("Activation token is invalid or malformed");
+      error.statusCode = 400;
+      error.errorCode = "TOKEN_INVALID";
+      throw error;
+    }
+
+    const tokenHash = this.hashActivationToken(cleanToken);
     const topologyType = mongoose.connection.client?.topology?.description?.type || "";
     const supportsTransactions =
       topologyType === "ReplicaSetWithPrimary" || topologyType === "Sharded";
@@ -115,20 +146,32 @@ class AuthService {
       ).select("+activationTokenHash +activationTokenExpiresAt +activationTokenUsedAt");
 
       if (!application) {
-        const error = new Error("Invalid or already used activation link");
+        const error = new Error(
+          "This activation link is invalid or has been replaced by a newer activation email."
+        );
         error.statusCode = 400;
+        error.errorCode = "TOKEN_NOT_FOUND";
+        throw error;
+      }
+
+      if (application.status === "REJECTED") {
+        const error = new Error("This staff application was rejected and cannot be activated.");
+        error.statusCode = 403;
+        error.errorCode = "APPLICATION_REJECTED";
         throw error;
       }
 
       if (application.status !== "APPROVED") {
         const error = new Error("This staff application is not approved for activation");
         error.statusCode = 403;
+        error.errorCode = "APPLICATION_NOT_APPROVED";
         throw error;
       }
 
       if (application.activationTokenUsedAt || application.activationStatus === "ACTIVE") {
-        const error = new Error("This activation link has already been used");
-        error.statusCode = 400;
+        const error = new Error("This staff account has already been activated. Please sign in with your email and password.");
+        error.statusCode = 409;
+        error.errorCode = "TOKEN_ALREADY_USED";
         throw error;
       }
 
@@ -137,6 +180,7 @@ class AuthService {
           "This activation link has expired. Please request a new activation link from your administrator."
         );
         error.statusCode = 410;
+        error.errorCode = "TOKEN_EXPIRED";
         throw error;
       }
 
@@ -224,7 +268,7 @@ class AuthService {
         application.phone = cleanPhone;
         application.activationStatus = "ACTIVE";
         application.activationTokenUsedAt = new Date();
-        application.activationTokenHash = undefined;
+        // Retain hash alongside activationTokenUsedAt so repeat clicks return clear ALREADY_USED (409)
         application.activationTokenExpiresAt = undefined;
         await application.save(session ? { session } : undefined);
 

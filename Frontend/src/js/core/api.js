@@ -1,10 +1,41 @@
 // Shared API client with centralized 401 refresh-token retry & session expiration handling
 
-export const API_BASE = import.meta.env?.VITE_API_URL || (
-  import.meta.env?.DEV
-    ? '/api'
-    : 'https://medassist-2asa.onrender.com/api'
-);
+const PRODUCTION_API_BASE = 'https://medassist-2asa.onrender.com/api';
+
+function isLocalHostname(urlStr) {
+  try {
+    const parsed = new URL(urlStr);
+    const host = parsed.hostname.toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === '::1' || host === '[::1]';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeApiBase(rawUrl) {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (trimmed === '/api') return '/api';
+  // Collapse accidental duplicate /api suffix (e.g. .../api/api -> .../api)
+  const deduped = trimmed.replace(/(\/api)+$/i, '/api');
+  return deduped.toLowerCase().endsWith('/api') ? deduped : `${deduped}/api`;
+}
+
+function resolveApiBase() {
+  const isDev = Boolean(import.meta.env?.DEV);
+  const configured = normalizeApiBase(import.meta.env?.VITE_API_URL || '');
+
+  if (configured) {
+    if (!isDev && isLocalHostname(configured)) {
+      return PRODUCTION_API_BASE;
+    }
+    return configured;
+  }
+
+  return isDev ? '/api' : PRODUCTION_API_BASE;
+}
+
+export const API_BASE = resolveApiBase();
 
 let inMemoryAccessToken = null;
 let authInterceptor = {
@@ -58,9 +89,12 @@ async function runDeduplicatedRefresh() {
  * centralized session-expiration handling if refresh fails with an auth error.
  */
 export async function apiRequest(endpoint, options = {}) {
-  const url = endpoint.startsWith('http')
+  const cleanEndpoint = endpoint.startsWith('http')
     ? endpoint
-    : `${API_BASE}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+    : endpoint.replace(/^\/api(?=\/|$)/i, '');
+  const url = cleanEndpoint.startsWith('http')
+    ? cleanEndpoint
+    : `${API_BASE}${cleanEndpoint.startsWith('/') ? cleanEndpoint : `/${cleanEndpoint}`}`;
 
   const headers = {
     'Content-Type': 'application/json',
