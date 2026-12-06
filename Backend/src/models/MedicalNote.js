@@ -50,6 +50,22 @@ const medicalNoteSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    followUpDate: {
+      type: Date
+    },
+    notes: {
+      type: String,
+      trim: true
+    },
+    editHistory: [
+      {
+        editedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        editedAt: { type: Date, default: Date.now },
+        diagnosisSnapshot: { type: String, trim: true },
+        treatmentSnapshot: { type: String, trim: true },
+        note: { type: String, trim: true }
+      }
+    ],
     // AI Assistant fields
     aiSummary: {
       type: String,

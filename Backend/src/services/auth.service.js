@@ -1,10 +1,17 @@
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
 const User = require("../models/User");
 const Patient = require("../models/Patient");
+const Doctor = require("../models/Doctor");
+const Department = require("../models/Department");
+const StaffApplication = require("../models/StaffApplication");
 const Session = require("../models/Session");
 const otpService = require("./otp.service");
 const env = require("../config/env");
+const { generateUniquePatientId, ensurePatientId } = require("../utils/patientId");
+const { SPECIALIZATION_TO_DEPARTMENT } = require("../utils/constants");
 
 class AuthService {
   /**
@@ -13,6 +20,248 @@ class AuthService {
   async hashPassword(password) {
     const salt = await bcrypt.genSalt(10);
     return bcrypt.hash(password, salt);
+  }
+
+  /**
+   * Hash an activation token using SHA-256 (never store raw tokens in DB)
+   */
+  hashActivationToken(rawToken) {
+    return crypto.createHash("sha256").update(String(rawToken || "")).digest("hex");
+  }
+
+  /**
+   * Generate a single-use 24-hour staff account activation token pair
+   */
+  generateActivationTokenPair() {
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = this.hashActivationToken(rawToken);
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    return { rawToken, tokenHash, expiresAt };
+  }
+
+  /**
+   * Verify a staff account activation token without consuming it
+   */
+  async verifyActivationToken(rawToken) {
+    if (!rawToken || typeof rawToken !== "string") {
+      const error = new Error("Activation token is required");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const tokenHash = this.hashActivationToken(rawToken.trim());
+    const application = await StaffApplication.findOne({ activationTokenHash: tokenHash }).select(
+      "+activationTokenHash +activationTokenExpiresAt +activationTokenUsedAt"
+    );
+
+    if (!application) {
+      const error = new Error("Invalid or already used activation link");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (application.status !== "APPROVED") {
+      const error = new Error("This staff application is not approved for activation");
+      error.statusCode = 403;
+      throw error;
+    }
+
+    if (application.activationTokenUsedAt || application.activationStatus === "ACTIVE") {
+      const error = new Error("This activation link has already been used");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    if (!application.activationTokenExpiresAt || new Date() > application.activationTokenExpiresAt) {
+      const error = new Error(
+        "This activation link has expired. Please contact your clinic administrator for a new link."
+      );
+      error.statusCode = 410;
+      throw error;
+    }
+
+    return {
+      name: application.name,
+      email: application.email,
+      referenceId: application.referenceId || "",
+      expiresAt: application.activationTokenExpiresAt
+    };
+  }
+
+  /**
+   * Create and activate staff User account from an approved StaffApplication (single-use token)
+   */
+  async activateAccountWithToken({ token, phone, password }) {
+    const cleanPhone = phone?.trim();
+    if (!cleanPhone) {
+      const error = new Error("Phone number is required");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const tokenHash = this.hashActivationToken(token.trim());
+    const topologyType = mongoose.connection.client?.topology?.description?.type || "";
+    const supportsTransactions =
+      topologyType === "ReplicaSetWithPrimary" || topologyType === "Sharded";
+
+    let activatedResult = null;
+
+    const runActivation = async (session = null) => {
+      const sessionOpt = session ? { session } : {};
+      const application = await StaffApplication.findOne(
+        { activationTokenHash: tokenHash },
+        null,
+        sessionOpt
+      ).select("+activationTokenHash +activationTokenExpiresAt +activationTokenUsedAt");
+
+      if (!application) {
+        const error = new Error("Invalid or already used activation link");
+        error.statusCode = 400;
+        throw error;
+      }
+
+      if (application.status !== "APPROVED") {
+        const error = new Error("This staff application is not approved for activation");
+        error.statusCode = 403;
+        throw error;
+      }
+
+      if (application.activationTokenUsedAt || application.activationStatus === "ACTIVE") {
+        const error = new Error("This activation link has already been used");
+        error.statusCode = 400;
+        throw error;
+      }
+
+      if (!application.activationTokenExpiresAt || new Date() > application.activationTokenExpiresAt) {
+        const error = new Error(
+          "This activation link has expired. Please request a new activation link from your administrator."
+        );
+        error.statusCode = 410;
+        throw error;
+      }
+
+      const [existingEmailUser, existingPhoneUser] = await Promise.all([
+        User.findOne({ email: application.email }, null, sessionOpt),
+        User.findOne({ phone: cleanPhone }, null, sessionOpt)
+      ]);
+
+      if (existingEmailUser) {
+        const error = new Error("An account with this email address already exists");
+        error.statusCode = 409;
+        throw error;
+      }
+
+      if (existingPhoneUser) {
+        const error = new Error("An account with this phone number already exists");
+        error.statusCode = 409;
+        throw error;
+      }
+
+      const hashedPassword = await this.hashPassword(password);
+      const staffRole = application.requestedRole;
+      if (!["DOCTOR", "RECEPTIONIST", "LAB_TECHNICIAN"].includes(staffRole)) {
+        const error = new Error("Invalid staff role on application");
+        error.statusCode = 400;
+        throw error;
+      }
+
+      let createdUser = null;
+      let createdDoctor = null;
+
+      try {
+        const users = await User.create(
+          [
+            {
+              name: application.name,
+              email: application.email,
+              phone: cleanPhone,
+              password: hashedPassword,
+              role: staffRole,
+              accountStatus: "ACTIVE",
+              isActive: true,
+              isEmailVerified: true,
+              isPhoneVerified: true
+            }
+          ],
+          session ? { session } : undefined
+        );
+        createdUser = users[0];
+
+        if (staffRole === "DOCTOR") {
+          const expMatch = String(application.experience || "").match(/\d+/);
+          const experienceYears = expMatch ? Math.max(0, parseInt(expMatch[0], 10)) : 0;
+          let deptRef = application.department || undefined;
+          if (!deptRef && application.specialization) {
+            const mappedName = SPECIALIZATION_TO_DEPARTMENT[application.specialization];
+            if (mappedName) {
+              const deptDoc = await Department.findOne(
+                { name: new RegExp(`^${mappedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
+                null,
+                sessionOpt
+              ).lean();
+              if (deptDoc) deptRef = deptDoc._id;
+            }
+          }
+          const doctors = await Doctor.create(
+            [
+              {
+                user: createdUser._id,
+                ...(deptRef ? { department: deptRef } : {}),
+                specialization: application.specialization || "General Medicine",
+                qualification: application.qualification || "",
+                experienceYears,
+                licenseNumber: application.medicalRegistrationNumber || "",
+                bio: application.message || "",
+                isAvailable: true
+              }
+            ],
+            session ? { session } : undefined
+          );
+          createdDoctor = doctors[0];
+        }
+
+        application.user = createdUser._id;
+        application.phone = cleanPhone;
+        application.activationStatus = "ACTIVE";
+        application.activationTokenUsedAt = new Date();
+        application.activationTokenHash = undefined;
+        application.activationTokenExpiresAt = undefined;
+        await application.save(session ? { session } : undefined);
+
+        activatedResult = {
+          id: createdUser._id,
+          name: createdUser.name,
+          email: createdUser.email,
+          phone: createdUser.phone,
+          role: createdUser.role,
+          accountStatus: createdUser.accountStatus,
+          isActive: createdUser.isActive,
+          doctorProfileId: createdDoctor ? createdDoctor._id : null,
+          applicationId: application._id
+        };
+      } catch (err) {
+        if (!session) {
+          if (createdDoctor) await Doctor.deleteOne({ _id: createdDoctor._id }).catch(() => null);
+          if (createdUser) await User.deleteOne({ _id: createdUser._id }).catch(() => null);
+        }
+        throw err;
+      }
+    };
+
+    if (supportsTransactions) {
+      const session = await mongoose.startSession();
+      try {
+        await session.withTransaction(async () => {
+          await runActivation(session);
+        });
+      } finally {
+        await session.endSession();
+      }
+    } else {
+      await runActivation(null);
+    }
+
+    return activatedResult;
   }
 
   /**
@@ -97,16 +346,22 @@ class AuthService {
   /**
    * Public patient registration with Mobile OTP dispatch
    */
-  async registerPatient({ name, email, password, phone }) {
+  async registerPatient({ name, email, password, phone, dateOfBirth, gender, address }) {
+    const cleanEmail = email?.trim().toLowerCase();
     const cleanPhone = phone?.trim();
+    if (!cleanEmail) {
+      const error = new Error("Email address is required for registration");
+      error.statusCode = 400;
+      throw error;
+    }
     if (!cleanPhone) {
       const error = new Error("Mobile phone number is required for registration and verification");
       error.statusCode = 400;
       throw error;
     }
 
-    const existingEmail = await User.findOne({ email });
-    if (existingEmail) {
+    const existingEmail = await User.findOne({ email: cleanEmail });
+    if (existingEmail && (existingEmail.isPhoneVerified || existingEmail.role !== "PATIENT")) {
       const error = new Error("User with this email already exists");
       error.statusCode = 409;
       throw error;
@@ -120,23 +375,61 @@ class AuthService {
       throw error;
     }
 
+    if (
+      existingEmail &&
+      existingPhone &&
+      String(existingEmail._id) !== String(existingPhone._id)
+    ) {
+      const error = new Error("Another pending account is already using this mobile number");
+      error.statusCode = 409;
+      throw error;
+    }
+
     const hashedPassword = await this.hashPassword(password);
+    const parsedDob = dateOfBirth ? new Date(dateOfBirth) : undefined;
+    const cleanGender = gender ? String(gender).trim() : undefined;
+    const cleanAddress = address !== undefined ? String(address).trim() : undefined;
 
     let user;
-    if (existingPhone && !existingPhone.isPhoneVerified) {
-      // Re-use unverified user record with updated details
-      existingPhone.name = name;
-      existingPhone.email = email;
-      existingPhone.password = hashedPassword;
-      existingPhone.role = "PATIENT";
-      existingPhone.isActive = true;
-      existingPhone.isPhoneVerified = false;
-      user = await existingPhone.save();
+    let patientProfile;
+    let createdNewUser = false;
+    const unverifiedTarget = existingEmail || (existingPhone && !existingPhone.isPhoneVerified ? existingPhone : null);
+
+    if (unverifiedTarget) {
+      // Re-use unverified patient record with updated details
+      unverifiedTarget.name = name?.trim();
+      unverifiedTarget.email = cleanEmail;
+      unverifiedTarget.phone = cleanPhone;
+      unverifiedTarget.password = hashedPassword;
+      unverifiedTarget.role = "PATIENT";
+      unverifiedTarget.isActive = true;
+      unverifiedTarget.isPhoneVerified = false;
+      user = await unverifiedTarget.save();
+
+      patientProfile = await Patient.findOne({ user: user._id });
+      if (!patientProfile) {
+        const patientId = await generateUniquePatientId();
+        patientProfile = await Patient.create({
+          patientId,
+          user: user._id,
+          phone: cleanPhone,
+          ...(parsedDob && !Number.isNaN(parsedDob.getTime()) ? { dateOfBirth: parsedDob } : {}),
+          ...(cleanGender ? { gender: cleanGender } : {}),
+          ...(cleanAddress ? { address: cleanAddress } : {})
+        });
+      } else {
+        await ensurePatientId(patientProfile);
+        patientProfile.phone = cleanPhone;
+        if (parsedDob && !Number.isNaN(parsedDob.getTime())) patientProfile.dateOfBirth = parsedDob;
+        if (cleanGender) patientProfile.gender = cleanGender;
+        if (cleanAddress !== undefined && cleanAddress !== "") patientProfile.address = cleanAddress;
+        await patientProfile.save();
+      }
     } else {
-      // Create fresh User record
+      // Create fresh User record and linked Patient profile
       user = await User.create({
-        name,
-        email,
+        name: name?.trim(),
+        email: cleanEmail,
         password: hashedPassword,
         phone: cleanPhone,
         role: "PATIENT",
@@ -144,12 +437,24 @@ class AuthService {
         isEmailVerified: false,
         isPhoneVerified: false
       });
+      createdNewUser = true;
 
-      // Create corresponding Patient record
-      await Patient.create({
-        user: user._id,
-        phone: cleanPhone
-      });
+      try {
+        const patientId = await generateUniquePatientId();
+        patientProfile = await Patient.create({
+          patientId,
+          user: user._id,
+          phone: cleanPhone,
+          ...(parsedDob && !Number.isNaN(parsedDob.getTime()) ? { dateOfBirth: parsedDob } : {}),
+          ...(cleanGender ? { gender: cleanGender } : {}),
+          ...(cleanAddress ? { address: cleanAddress } : {})
+        });
+      } catch (patientErr) {
+        if (createdNewUser) {
+          await User.deleteOne({ _id: user._id }).catch(() => null);
+        }
+        throw patientErr;
+      }
     }
 
     // Dispatch verification OTP to mobile phone
@@ -162,6 +467,7 @@ class AuthService {
     return {
       user: {
         id: user._id,
+        patientId: patientProfile?.patientId || "",
         name: user.name,
         email: user.email,
         phone: user.phone,
@@ -229,6 +535,7 @@ class AuthService {
       email: user.email,
       phone: user.phone,
       role: user.role,
+      accountStatus: user.accountStatus || "ACTIVE",
       isActive: user.isActive,
       isEmailVerified: user.isEmailVerified,
       isPhoneVerified: user.isPhoneVerified
@@ -286,10 +593,32 @@ class AuthService {
    * Login user across all roles
    */
   async loginUser({ email, password, userAgent, ipAddress }) {
-    const user = await User.findOne({ email }).select("+password");
+    const cleanEmail = email?.trim().toLowerCase();
+    const user = await User.findOne({ email: cleanEmail }).select("+password");
     if (!user) {
+      const pendingApp = await StaffApplication.findOne({
+        email: cleanEmail,
+        status: "APPROVED",
+        activationStatus: "PENDING_ACTIVATION"
+      }).lean();
+      if (pendingApp) {
+        const error = new Error(
+          "Your application is approved and awaiting account activation. Please open your activation link to set your password."
+        );
+        error.statusCode = 403;
+        throw error;
+      }
+
       const error = new Error("Invalid email or password");
       error.statusCode = 401;
+      throw error;
+    }
+
+    if (user.accountStatus === "PENDING_ACTIVATION" || !user.password) {
+      const error = new Error(
+        "Your account is pending activation. Please open your activation link to set a password first."
+      );
+      error.statusCode = 403;
       throw error;
     }
 
@@ -300,7 +629,7 @@ class AuthService {
       throw error;
     }
 
-    if (!user.isActive) {
+    if (!user.isActive || user.accountStatus === "INACTIVE") {
       const error = new Error("Your account has been deactivated. Please contact support.");
       error.statusCode = 403;
       throw error;
@@ -345,6 +674,7 @@ class AuthService {
       email: user.email,
       phone: user.phone,
       role: user.role,
+      accountStatus: user.accountStatus || "ACTIVE",
       isActive: user.isActive,
       isEmailVerified: user.isEmailVerified,
       isPhoneVerified: user.isPhoneVerified
@@ -354,6 +684,69 @@ class AuthService {
       user: safeUser,
       accessToken,
       refreshToken
+    };
+  }
+
+  /**
+   * Build safe public user payload for authenticated session responses
+   */
+  formatSessionUser(user) {
+    return {
+      id: user._id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      accountStatus: user.accountStatus || "ACTIVE",
+      isActive: user.isActive,
+      isEmailVerified: user.isEmailVerified,
+      isPhoneVerified: user.isPhoneVerified
+    };
+  }
+
+  /**
+   * Resolve current optional session from access token or refresh token without
+   * triggering 401/400 errors for unauthenticated guests.
+   */
+  async resolveSession(accessToken, refreshToken) {
+    if (accessToken) {
+      try {
+        const decoded = jwt.verify(accessToken, env.jwt.secret);
+        const user = await User.findById(decoded.id);
+        if (
+          user &&
+          user.isActive &&
+          user.accountStatus !== "PENDING_ACTIVATION" &&
+          user.accountStatus !== "INACTIVE"
+        ) {
+          return {
+            authenticated: true,
+            user: this.formatSessionUser(user),
+            newAccessToken: null
+          };
+        }
+      } catch (err) {
+        // Access token expired or invalid — fall through to silent refresh check
+      }
+    }
+
+    if (refreshToken) {
+      try {
+        const refreshed = await this.refreshAccessToken(refreshToken);
+        return {
+          authenticated: true,
+          user: refreshed.user,
+          newAccessToken: refreshed.accessToken
+        };
+      } catch (err) {
+        // Refresh token invalid or expired — treat as signed-out guest
+      }
+    }
+
+    return {
+      authenticated: false,
+      user: null,
+      newAccessToken: null
     };
   }
 
@@ -384,7 +777,7 @@ class AuthService {
     }
 
     const user = await User.findById(session.user);
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || user.accountStatus === "PENDING_ACTIVATION" || user.accountStatus === "INACTIVE") {
       const error = new Error("User associated with session is no longer active");
       error.statusCode = 401;
       throw error;
@@ -394,17 +787,39 @@ class AuthService {
 
     return {
       accessToken: newAccessToken,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        role: user.role,
-        isActive: user.isActive,
-        isEmailVerified: user.isEmailVerified,
-        isPhoneVerified: user.isPhoneVerified
-      }
+      user: this.formatSessionUser(user)
     };
+  }
+
+  /**
+   * Verify current password and update to a new hashed password for an authenticated user
+   */
+  async changePassword({ userId, currentPassword, newPassword }) {
+    const user = await User.findById(userId).select("+password");
+    if (!user || !user.password) {
+      const error = new Error("User account not found or password not initialized");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const matchesCurrent = await this.comparePassword(currentPassword, user.password);
+    if (!matchesCurrent) {
+      const error = new Error("Current password is incorrect");
+      error.statusCode = 401;
+      throw error;
+    }
+
+    const isSame = await this.comparePassword(newPassword, user.password);
+    if (isSame) {
+      const error = new Error("New password must be different from your current password");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    user.password = await this.hashPassword(newPassword);
+    await user.save();
+
+    return this.formatSessionUser(user);
   }
 }
 

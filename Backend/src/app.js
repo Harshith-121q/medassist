@@ -1,12 +1,51 @@
 const express = require("express");
 const cors = require("cors");
 const cookieParser = require("cookie-parser");
+const helmet = require("helmet");
 const authRoutes = require("./routes/auth.routes");
+const dashboardRoutes = require("./routes/dashboard.routes");
+const patientRoutes = require("./routes/patient.routes");
+const userRoutes = require("./routes/user.routes");
+const staffApplicationRoutes = require("./routes/staffApplication.routes");
+const auditRoutes = require("./routes/audit.routes");
+const notificationRoutes = require("./routes/notification.routes");
+const departmentRoutes = require("./routes/department.routes");
+const doctorRoutes = require("./routes/doctor.routes");
+const serviceRoutes = require("./routes/service.routes");
+const scheduleRoutes = require("./routes/schedule.routes");
+const appointmentRoutes = require("./routes/appointment.routes");
+const reportsRoutes = require("./routes/reports.routes");
+const settingsRoutes = require("./routes/settings.routes");
+const medicalNoteRoutes = require("./routes/medicalNote.routes");
+const prescriptionRoutes = require("./routes/prescription.routes");
+const labRoutes = require("./routes/lab.routes");
+const invoiceRoutes = require("./routes/invoice.routes");
+const documentRoutes = require("./routes/document.routes");
+const aiRoutes = require("./routes/ai.routes");
+const { notFoundHandler, errorHandler } = require("./middleware/error.middleware");
 
 const app = express();
 
+// Security HTTP headers
+app.use(
+  helmet({
+    contentSecurityPolicy: false,
+    crossOriginResourcePolicy: false
+  })
+);
+
 // Trust reverse proxy (Render, Heroku, etc.)
 app.set("trust proxy", 1);
+
+if (process.env.NODE_ENV !== "production") {
+  app.set("etag", false);
+  app.use((req, res, next) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    next();
+  });
+}
 
 // Allowed origins for CORS
 const allowedOrigins = [
@@ -64,15 +103,25 @@ app.get("/", (req, res) => {
 
 // Routes
 app.use("/api/auth", authRoutes);
-
-// Staff applications endpoint
-app.post("/api/staff-applications", (req, res) => {
-  res.status(201).json({
-    success: true,
-    message: "Staff application received successfully",
-    data: req.body
-  });
-});
+app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/patients", patientRoutes);
+app.use("/api/users", userRoutes);
+app.use("/api/staff-applications", staffApplicationRoutes);
+app.use("/api/audit-logs", auditRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/departments", departmentRoutes);
+app.use("/api/doctors", doctorRoutes);
+app.use("/api/services", serviceRoutes);
+app.use("/api/schedules", scheduleRoutes);
+app.use("/api/appointments", appointmentRoutes);
+app.use("/api/reports", reportsRoutes);
+app.use("/api/settings", settingsRoutes);
+app.use("/api/medical-notes", medicalNoteRoutes);
+app.use("/api/prescriptions", prescriptionRoutes);
+app.use("/api/lab", labRoutes);
+app.use("/api/invoices", invoiceRoutes);
+app.use("/api/documents", documentRoutes);
+app.use("/api/ai", aiRoutes);
 
 // Health check route
 app.get("/api/health", (req, res) => {
@@ -81,5 +130,9 @@ app.get("/api/health", (req, res) => {
     message: "MedAssist backend is running"
   });
 });
+
+// Unknown route & centralized error handlers
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 module.exports = app;

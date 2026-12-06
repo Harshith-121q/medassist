@@ -46,14 +46,20 @@ const labOrderSchema = new mongoose.Schema(
       },
       default: "NORMAL"
     },
+    clinicalInstructions: {
+      type: String,
+      trim: true
+    },
     status: {
       type: String,
       enum: {
         values: [
           "ORDERED",
+          "SAMPLE_PENDING",
           "SAMPLE_COLLECTED",
           "PROCESSING",
           "RESULT_ENTERED",
+          "COMPLETED",
           "VERIFIED",
           "RELEASED",
           "CANCELLED"

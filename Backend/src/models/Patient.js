@@ -2,6 +2,13 @@ const mongoose = require("mongoose");
 
 const patientSchema = new mongoose.Schema(
   {
+    patientId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      index: true
+    },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

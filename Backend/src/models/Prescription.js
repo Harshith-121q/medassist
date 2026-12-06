@@ -62,6 +62,15 @@ const prescriptionSchema = new mongoose.Schema(
     followUpDate: {
       type: Date
     },
+    status: {
+      type: String,
+      enum: ["ACTIVE", "DISCONTINUED"],
+      default: "ACTIVE"
+    },
+    isReleased: {
+      type: Boolean,
+      default: true
+    },
     // AI Explanation fields
     aiExplanation: {
       type: String,

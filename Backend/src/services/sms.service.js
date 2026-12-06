@@ -30,7 +30,7 @@ class SmsService {
       try {
         const url = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`;
         const auth = Buffer.from(`${accountSid}:${authToken}`).toString("base64");
-        
+
         const params = new URLSearchParams();
         params.append("To", phone);
         params.append("From", fromPhone);

@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MedAssist — Clinic Operations & Patient Care Portal</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230ea5e9' stroke-width='2.5'%3E%3Cpath d='M12 2v20M2 12h20'/%3E%3C/svg%3E">
   <meta name="description" content="Unified MERN clinic management portal for conflict-free appointment scheduling, digital EMR, doctor prescriptions, lab orders, and role-based coordination for patients, doctors, receptionists, and lab staff.">
   <meta name="keywords" content="clinic management, patient portal, EMR, in-person appointments, doctor scheduling, digital prescriptions, lab orders, healthcare operations">
 
@@ -17,11 +18,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 
-  <!-- Styles -->
-  <link rel="stylesheet" href="./src/css/variables.css">
-  <link rel="stylesheet" href="./src/css/main.css">
+  <!-- Styles (variables.css & portal.css are imported via main.css) -->
+  <link rel="stylesheet" href="/src/css/main.css">
 </head>
 <body>
+  <div id="public-site-root">
 
   <!-- Sticky Header -->
   <header class="header">
@@ -266,8 +267,16 @@
         <p class="section-subtitle">Select a department to view available in-clinic doctors, consultation fees, and schedule an appointment.</p>
       </div>
 
-      <!-- Department Cards Grid (Dynamically Populated by JS) -->
+      <!-- Department Cards Grid (Dynamically Populated from MongoDB) -->
       <div id="departments-grid" class="departments-grid"></div>
+
+      <div id="public-services-wrap" style="margin-top: 48px; display: none;">
+        <div class="section-header" style="margin-bottom: 24px;">
+          <span class="section-badge">Clinic Services</span>
+          <h3 class="section-title" style="font-size: 1.75rem;">Available <span class="gradient-text">Clinical &amp; Diagnostic Services</span></h3>
+        </div>
+        <div id="public-services-grid" class="departments-grid"></div>
+      </div>
     </div>
   </section>
 
@@ -729,6 +738,9 @@
       </div>
     </div>
   </footer>
+  </div><!-- /#public-site-root -->
+
+  <div id="portal-root" style="display: none;"></div>
 
   <!-- ==========================================================================
        MODALS
@@ -751,35 +763,37 @@
         <div class="form-group">
           <label class="form-label" for="booking-doctor-select">Select Attending Doctor</label>
           <select id="booking-doctor-select" class="form-input" style="cursor: pointer;" required>
-            <!-- Populated dynamically by JS -->
+            <option value="">Loading available clinic doctors...</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="booking-service-select">Consultation / Service (Optional)</label>
+          <select id="booking-service-select" class="form-input" style="cursor: pointer;">
+            <option value="">Standard Physician Consultation</option>
           </select>
         </div>
 
         <div class="form-group">
           <label class="form-label" for="booking-date">Appointment Date</label>
-          <input type="date" id="booking-date" class="form-input" required value="2026-09-17" min="2026-09-17">
+          <input type="date" id="booking-date" class="form-input" required>
         </div>
 
         <div class="form-group">
           <label class="form-label">Available Clinic Slots</label>
-          <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
-            <button type="button" class="symptom-chip slot-chip" style="text-align: center; border-color: var(--primary); background: rgba(14, 165, 233, 0.2); color: #38bdf8;">09:30 AM</button>
-            <button type="button" class="symptom-chip slot-chip" style="text-align: center;">11:00 AM</button>
-            <button type="button" class="symptom-chip slot-chip" style="text-align: center;">02:15 PM</button>
-            <button type="button" class="symptom-chip slot-chip" style="text-align: center;">04:00 PM</button>
-            <button type="button" class="symptom-chip slot-chip" style="text-align: center;">05:30 PM</button>
-            <button type="button" class="symptom-chip slot-chip" style="text-align: center;">06:45 PM</button>
+          <div id="booking-slots-container" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
+            <div style="grid-column: 1 / -1; font-size: 0.85rem; color: var(--text-muted);">Select a doctor and date to view live availability.</div>
           </div>
+          <input type="hidden" id="booking-selected-slot" required>
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="booking-patient-name">Patient Full Name</label>
-          <input type="text" id="booking-patient-name" class="form-input" placeholder="e.g. John Doe" required>
+          <label class="form-label" for="booking-reason">Reason for Visit (Optional)</label>
+          <input type="text" id="booking-reason" class="form-input" placeholder="e.g. Follow-up checkup, annual screening" maxlength="400">
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="booking-patient-phone">Phone Number</label>
-          <input type="tel" id="booking-patient-phone" class="form-input" placeholder="+1 (555) 000-0000" required>
+        <div id="booking-auth-notice" style="display: none; margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; font-size: 0.82rem; background: rgba(14, 165, 233, 0.12); border: 1px solid rgba(14, 165, 233, 0.3); color: #38bdf8;">
+          Sign in or register as a patient to confirm this conflict-free slot directly in your portal.
         </div>
 
         <button type="submit" class="btn btn-primary" style="width: 100%; padding: 14px; margin-top: 10px;">
@@ -800,6 +814,8 @@
         <button id="tab-login" class="auth-tab active">Sign In</button>
         <button id="tab-register" class="auth-tab">Create Account</button>
       </div>
+
+      <div id="auth-error-banner" class="auth-inline-error" style="display: none;" role="alert"></div>
 
       <!-- Sign In Form -->
       <form id="login-form">
@@ -837,6 +853,28 @@
         <div class="form-group">
           <label class="form-label" for="reg-phone">Mobile Phone Number (For Verification OTP)</label>
           <input type="tel" id="reg-phone" class="form-input" placeholder="+91 98765 43210" required>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group">
+            <label class="form-label" for="reg-dob">Date of Birth</label>
+            <input type="date" id="reg-dob" class="form-input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="reg-gender">Gender</label>
+            <select id="reg-gender" class="form-input">
+              <option value="">Select</option>
+              <option value="MALE">Male</option>
+              <option value="FEMALE">Female</option>
+              <option value="OTHER">Other</option>
+              <option value="PREFER_NOT_TO_SAY">Prefer not to say</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="reg-address">Residential Address</label>
+          <input type="text" id="reg-address" class="form-input" placeholder="Street, City, State" maxlength="300">
         </div>
 
         <div class="form-group">
@@ -940,24 +978,20 @@
           <input type="email" id="staff-email" class="form-input" placeholder="jane.mitchell@example.com" required>
         </div>
 
-        <div class="form-group">
-          <label class="form-label" for="staff-phone">Phone Number</label>
-          <input type="tel" id="staff-phone" class="form-input" placeholder="+1 (555) 234-5678" required>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="staff-qualification">Highest Qualification / Degree</label>
-          <input type="text" id="staff-qualification" class="form-input" placeholder="e.g. MD, MBBS, BS Medical Technology" required>
-        </div>
+        <!-- Dynamic Role-Specific Fields (Populated cleanly by initStaffApplicationModal) -->
+        <div id="staff-role-dynamic-fields"></div>
 
         <div class="form-group">
           <label class="form-label" for="staff-experience">Years of Experience</label>
-          <input type="text" id="staff-experience" class="form-input" placeholder="e.g. 5 years in clinical practice" required>
-        </div>
-
-        <div class="form-group">
-          <label class="form-label" for="staff-specialization">Clinical Specialization / Focus</label>
-          <input type="text" id="staff-specialization" class="form-input" placeholder="e.g. Cardiology, Hematology, Front Desk">
+          <select id="staff-experience" class="form-input" required style="cursor: pointer;">
+            <option value="">Select experience level</option>
+            <option value="Fresher">Fresher</option>
+            <option value="Less than 1 year">Less than 1 year</option>
+            <option value="1–2 years">1–2 years</option>
+            <option value="3–5 years">3–5 years</option>
+            <option value="6–10 years">6–10 years</option>
+            <option value="More than 10 years">More than 10 years</option>
+          </select>
         </div>
 
         <div class="form-group">
@@ -979,10 +1013,11 @@
       const select = document.getElementById('staff-role');
       if (select && role) {
         select.value = role;
+        select.dispatchEvent(new Event('change'));
       }
       window.openModal('staff-modal');
     };
   </script>
-  <script type="module" src="./src/js/main.js"></script>
+  <script type="module" src="/src/js/main.js"></script>
 </body>
 </html>

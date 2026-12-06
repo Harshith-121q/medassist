@@ -1,4 +1,5 @@
 @import './variables.css';
+@import './portal.css';
 
 /* ==========================================================================
    Base & Resets
@@ -242,6 +243,11 @@ img {
   font-weight: 800;
   font-size: 1.35rem;
   letter-spacing: -0.03em;
+  color: #ffffff;
+}
+
+[data-theme="light"] .logo {
+  color: #000000;
 }
 
 .logo-icon {
@@ -1692,6 +1698,31 @@ img {
 .form-input:focus {
   border-color: var(--border-focus);
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
+}
+
+.form-input:-webkit-autofill,
+.form-input:-webkit-autofill:hover,
+.form-input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-input) inset;
+  -webkit-text-fill-color: var(--text-primary);
+  caret-color: var(--text-primary);
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+.auth-inline-error {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid rgba(244, 63, 94, 0.38);
+  color: #fda4af;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+[data-theme="light"] .auth-inline-error {
+  background: var(--coral-light);
+  color: #be123c;
 }
 
 /* Toast Notification */

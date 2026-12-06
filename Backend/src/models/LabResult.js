@@ -72,7 +72,14 @@ const labResultSchema = new mongoose.Schema(
     },
     releasedAt: {
       type: Date
-    }
+    },
+    attachments: [
+      {
+        documentId: { type: mongoose.Schema.Types.ObjectId, ref: "Document" },
+        fileName: { type: String, trim: true },
+        fileUrl: { type: String, trim: true }
+      }
+    ]
   },
   {
     timestamps: true

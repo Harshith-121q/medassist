@@ -42,10 +42,10 @@ const authenticate = async (req, res, next) => {
       });
     }
 
-    if (!user.isActive) {
+    if (!user.isActive || user.accountStatus === "PENDING_ACTIVATION" || user.accountStatus === "INACTIVE") {
       return res.status(401).json({
         success: false,
-        message: "User account has been deactivated"
+        message: "User account is not active"
       });
     }
 
@@ -59,4 +59,34 @@ const authenticate = async (req, res, next) => {
   }
 };
 
-module.exports = { authenticate };
+const optionalAuthenticate = async (req, res, next) => {
+  try {
+    let token;
+    if (req.cookies && (req.cookies.token || req.cookies.accessToken)) {
+      token = req.cookies.token || req.cookies.accessToken;
+    } else if (
+      req.headers.authorization &&
+      req.headers.authorization.startsWith("Bearer ")
+    ) {
+      token = req.headers.authorization.split(" ")[1];
+    }
+
+    if (token) {
+      const decoded = jwt.verify(token, env.jwt.secret);
+      const user = await User.findById(decoded.id);
+      if (
+        user &&
+        user.isActive &&
+        user.accountStatus !== "PENDING_ACTIVATION" &&
+        user.accountStatus !== "INACTIVE"
+      ) {
+        req.user = user;
+      }
+    }
+  } catch {
+    // Unauthenticated or expired token falls back cleanly for public/mixed routes
+  }
+  next();
+};
+
+module.exports = { authenticate, optionalAuthenticate };

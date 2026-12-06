@@ -86,6 +86,26 @@ const invoiceSchema = new mongoose.Schema(
     paidAt: {
       type: Date
     },
+    invoiceNumber: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true
+    },
+    receiptNumber: {
+      type: String,
+      trim: true
+    },
+    payments: [
+      {
+        amount: { type: Number, required: true, min: 0 },
+        method: { type: String, enum: ["CASH", "CARD", "UPI", "ONLINE", "OTHER"], required: true },
+        reference: { type: String, trim: true },
+        receiptNumber: { type: String, trim: true },
+        recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        paidAt: { type: Date, default: Date.now }
+      }
+    ],
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User"

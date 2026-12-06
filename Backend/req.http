@@ -32,3 +32,69 @@ Content-Type: application/json
 
 ### 5. Logout
 POST http://localhost:5000/api/auth/logout
+
+### 6. Patient Dashboard (Protected - PATIENT only)
+GET http://localhost:5000/api/dashboard/patient
+
+### 6b. Receptionist Dashboard (Protected - RECEPTIONIST / ADMIN)
+GET http://localhost:5000/api/dashboard/receptionist
+
+### 7. Get Patient Profile (Protected - PATIENT only)
+GET http://localhost:5000/api/patients/me
+
+### 8. Update Patient Profile (Protected - PATIENT only)
+PUT http://localhost:5000/api/patients/me
+Content-Type: application/json
+
+{
+  "name": "John Doe",
+  "phone": "+1234567890",
+  "dateOfBirth": "1994-05-12",
+  "gender": "MALE",
+  "address": "123 Wellness Ave, Boston, MA",
+  "emergencyContact": {
+    "name": "Jane Doe",
+    "relationship": "Spouse",
+    "phone": "+1987654321"
+  }
+}
+
+### 9. Admin Dashboard (Protected - ADMIN only)
+GET http://localhost:5000/api/dashboard/admin
+
+### 10. Admin List Users & Staff Summary (Protected - ADMIN only)
+GET http://localhost:5000/api/users?page=1&limit=10
+
+### 11. Submit Staff Application (Public - DOCTOR, RECEPTIONIST, LAB_TECHNICIAN)
+POST http://localhost:5000/api/staff-applications
+Content-Type: application/json
+
+{
+  "name": "Dr. Clara Jensen",
+  "email": "clara.jensen@example.com",
+  "phone": "+15551234567",
+  "requestedRole": "DOCTOR",
+  "qualification": "MD Cardiology",
+  "experience": "7 years",
+  "specialization": "Cardiology",
+  "message": "Excited to join MedAssist Clinic."
+}
+
+### 12. List Staff Applications (Protected - ADMIN only)
+GET http://localhost:5000/api/staff-applications
+
+### 13. Audit Logs (Protected - ADMIN only)
+GET http://localhost:5000/api/audit-logs
+
+### 14. Verify Activation Token (Public)
+GET http://localhost:5000/api/auth/activation/REPLACE_WITH_RAW_TOKEN
+
+### 15. Activate Staff Account & Create Password (Public)
+POST http://localhost:5000/api/auth/activate-account
+Content-Type: application/json
+
+{
+  "token": "REPLACE_WITH_RAW_TOKEN",
+  "password": "StrongPass1!",
+  "confirmPassword": "StrongPass1!"
+}

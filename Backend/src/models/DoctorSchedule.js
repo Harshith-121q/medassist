@@ -42,6 +42,12 @@ const doctorScheduleSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    slotDuration: {
+      type: Number,
+      default: 30,
+      min: [10, "Slot duration must be at least 10 minutes"],
+      max: [120, "Slot duration cannot exceed 120 minutes"]
+    },
     isAvailable: {
       type: Boolean,
       default: true

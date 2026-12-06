@@ -80,6 +80,15 @@ const appointmentSchema = new mongoose.Schema(
 
 appointmentSchema.index({ doctor: 1, appointmentDate: 1 });
 appointmentSchema.index({ patient: 1, appointmentDate: 1 });
+appointmentSchema.index(
+  { doctor: 1, appointmentDate: 1, startTime: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: ["BOOKED", "CONFIRMED", "CHECKED_IN", "IN_QUEUE", "IN_PROGRESS"] }
+    }
+  }
+);
 
 const Appointment = mongoose.model("Appointment", appointmentSchema);
 

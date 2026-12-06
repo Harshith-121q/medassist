@@ -7,8 +7,12 @@ const {
   resendOtp,
   login,
   logout,
+  getSession,
   getMe,
-  refreshToken
+  refreshToken,
+  verifyActivation,
+  activateAccount,
+  changePassword
 } = require("../controllers/auth.controller");
 
 const {
@@ -16,21 +20,28 @@ const {
   verifyOtpSchema,
   resendOtpSchema,
   loginSchema,
-  refreshSchema
+  refreshSchema,
+  activateAccountSchema,
+  changePasswordSchema
 } = require("../validators/auth.validator");
 
 const { validate } = require("../middleware/validate.middleware");
 const { authenticate } = require("../middleware/auth.middleware");
+const { authRateLimiter } = require("../middleware/rateLimit.middleware");
 
-// Public routes
-router.post("/register", validate(registerSchema), register);
-router.post("/verify-otp", validate(verifyOtpSchema), verifyOtp);
-router.post("/resend-otp", validate(resendOtpSchema), resendOtp);
-router.post("/login", validate(loginSchema), login);
+// Public routes (rate-limited for credential/OTP/activation actions)
+router.post("/register", authRateLimiter, validate(registerSchema), register);
+router.post("/verify-otp", authRateLimiter, validate(verifyOtpSchema), verifyOtp);
+router.post("/resend-otp", authRateLimiter, validate(resendOtpSchema), resendOtp);
+router.post("/login", authRateLimiter, validate(loginSchema), login);
 router.post("/logout", logout);
-router.post("/refresh", validate(refreshSchema), refreshToken);
+router.get("/session", getSession);
+router.post("/refresh", authRateLimiter, validate(refreshSchema), refreshToken);
+router.get("/activation/:token", verifyActivation);
+router.post("/activate-account", authRateLimiter, validate(activateAccountSchema), activateAccount);
 
 // Protected routes
 router.get("/me", authenticate, getMe);
+router.post("/change-password", authenticate, validate(changePasswordSchema), changePassword);
 
 module.exports = router;

@@ -2,6 +2,13 @@ const mongoose = require("mongoose");
 
 const staffApplicationSchema = new mongoose.Schema(
   {
+    referenceId: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      index: true
+    },
     name: {
       type: String,
       required: [true, "Applicant name is required"],
@@ -37,6 +44,24 @@ const staffApplicationSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    medicalRegistrationNumber: {
+      type: String,
+      trim: true
+    },
+    department: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Department"
+    },
+    preferredDepartment: {
+      type: String,
+      trim: true
+    },
+    skills: [
+      {
+        type: String,
+        trim: true
+      }
+    ],
     message: {
       type: String,
       trim: true
@@ -55,7 +80,32 @@ const staffApplicationSchema = new mongoose.Schema(
       default: "PENDING",
       index: true
     },
+    activationStatus: {
+      type: String,
+      enum: {
+        values: ["NOT_ISSUED", "PENDING_ACTIVATION", "ACTIVE"],
+        message: "{VALUE} is not a valid activation status"
+      },
+      default: "NOT_ISSUED"
+    },
+    activationTokenHash: {
+      type: String,
+      select: false,
+      index: true
+    },
+    activationTokenExpiresAt: {
+      type: Date,
+      select: false
+    },
+    activationTokenUsedAt: {
+      type: Date,
+      select: false
+    },
     reviewedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User"
+    },
+    user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User"
     },
@@ -65,6 +115,12 @@ const staffApplicationSchema = new mongoose.Schema(
     rejectionReason: {
       type: String,
       trim: true
+    },
+    lastEmailStatus: {
+      sent: { type: Boolean, default: false },
+      event: { type: String, trim: true },
+      error: { type: String, trim: true },
+      attemptedAt: { type: Date }
     }
   },
   {

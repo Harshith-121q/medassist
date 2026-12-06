@@ -16,7 +16,12 @@ const userSchema = new mongoose.Schema(
     },
     password: {
       type: String,
-      required: [true, "Password is required"],
+      required: [
+        function () {
+          return this.accountStatus !== "PENDING_ACTIVATION";
+        },
+        "Password is required"
+      ],
       select: false
     },
     phone: {
@@ -30,6 +35,22 @@ const userSchema = new mongoose.Schema(
         message: "{VALUE} is not a valid role"
       },
       default: "PATIENT"
+    },
+    accountStatus: {
+      type: String,
+      enum: {
+        values: ["ACTIVE", "PENDING_ACTIVATION", "INACTIVE"],
+        message: "{VALUE} is not a valid account status"
+      },
+      default: "ACTIVE"
+    },
+    activationTokenHash: {
+      type: String,
+      select: false
+    },
+    activationTokenExpiresAt: {
+      type: Date,
+      select: false
     },
     isActive: {
       type: Boolean,

@@ -12,6 +12,12 @@ const departmentSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    specializations: [
+      {
+        type: String,
+        trim: true
+      }
+    ],
     isActive: {
       type: Boolean,
       default: true
