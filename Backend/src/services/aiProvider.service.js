@@ -3,13 +3,17 @@ const { logAudit } = require("./audit.service");
 
 class AiProviderService {
   getConfig() {
-    const provider = env.ai?.provider || "gemini";
-    const apiKey = env.ai?.apiKey || "";
+    const dynamicCfg = typeof env.getAiEnvConfig === "function" ? env.getAiEnvConfig() : {};
+    const hasExplicitOverride = Boolean(env.ai?.apiKey);
+    const provider = hasExplicitOverride
+      ? env.ai.provider || dynamicCfg.provider || "gemini"
+      : dynamicCfg.provider || env.ai?.provider || "gemini";
+    const apiKey = env.ai?.apiKey || dynamicCfg.apiKey || "";
     const defaultModel =
       provider === "groq" ? "openai/gpt-oss-20b" : provider === "openai" ? "gpt-4o-mini" : "gemini-2.5-flash";
-    const model = env.ai?.model || defaultModel;
-    const baseUrl = env.ai?.baseUrl || "";
-    const timeoutMs = env.ai?.timeoutMs || 25000;
+    const model = (hasExplicitOverride ? env.ai.model : dynamicCfg.model) || env.ai?.model || defaultModel;
+    const baseUrl = (hasExplicitOverride ? env.ai.baseUrl : dynamicCfg.baseUrl) || env.ai?.baseUrl || "";
+    const timeoutMs = env.ai?.timeoutMs || dynamicCfg.timeoutMs || 25000;
     return {
       configured: Boolean(apiKey),
       provider,
@@ -46,10 +50,11 @@ class AiProviderService {
     const cfg = this.getConfig();
     if (!cfg.configured) {
       const err = new Error(
-        "AI provider API key is not configured on the server. Set AI_PROVIDER (gemini or openai) and AI_API_KEY (or GEMINI_API_KEY / OPENAI_API_KEY) in Backend/.env to enable AI clinical features."
+        "AI provider API key is not configured on the server. Set AI_API_KEY (or GROQ_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY) in Render environment variables."
       );
       err.statusCode = 503;
       err.code = "AI_NOT_CONFIGURED";
+      err.exposePublicMessage = true;
       throw err;
     }
 

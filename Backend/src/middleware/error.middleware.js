@@ -38,13 +38,18 @@ const errorHandler = (err, req, res, next) => {
 
   if (statusCode >= 500) {
     console.error(`[ErrorHandler] ${req.method} ${req.originalUrl}:`, err.stack || err.message);
-    if (env.nodeEnv === "production") {
+    if (
+      (process.env.NODE_ENV || env.nodeEnv) === "production" &&
+      !err.exposePublicMessage &&
+      ![502, 503, 504].includes(statusCode)
+    ) {
       message = "An unexpected server error occurred";
     }
   }
 
   return res.status(statusCode).json({
     success: false,
+    ...(err.code ? { code: err.code } : {}),
     message
   });
 };

@@ -85,6 +85,57 @@ const resolveFrontendUrl = (req = null) => {
   return "http://localhost:5173";
 };
 
+const cleanSecretValue = (raw) => {
+  let val = String(raw || "").trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  if (/^bearer\s+/i.test(val)) {
+    val = val.replace(/^bearer\s+/i, "").trim();
+  }
+  return val;
+};
+
+const getAiEnvConfig = () => {
+  const apiKey = cleanSecretValue(
+    process.env.AI_API_KEY ||
+      process.env.GROQ_API_KEY ||
+      process.env.GEMINI_API_KEY ||
+      process.env.OPENAI_API_KEY ||
+      ""
+  );
+  const rawBaseUrl = cleanSecretValue(process.env.AI_BASE_URL || "");
+  let provider = cleanSecretValue(process.env.AI_PROVIDER || "").toLowerCase();
+
+  if (!provider) {
+    if (process.env.GROQ_API_KEY || apiKey.startsWith("gsk_") || rawBaseUrl.includes("api.groq.com")) {
+      provider = "groq";
+    } else if (process.env.GEMINI_API_KEY || apiKey.startsWith("AIza")) {
+      provider = "gemini";
+    } else if (process.env.OPENAI_API_KEY || apiKey.startsWith("sk-")) {
+      provider = "openai";
+    } else {
+      provider = "gemini";
+    }
+  } else if (
+    (provider === "openai" || provider === "openai_compatible") &&
+    (apiKey.startsWith("gsk_") || rawBaseUrl.includes("api.groq.com"))
+  ) {
+    provider = "groq";
+  }
+
+  return {
+    provider,
+    apiKey,
+    model: cleanSecretValue(process.env.AI_MODEL || ""),
+    baseUrl: rawBaseUrl,
+    timeoutMs: Math.max(5000, parseInt(process.env.AI_TIMEOUT_MS || "25000", 10) || 25000)
+  };
+};
+
 const env = {
   port: process.env.PORT || 5000,
   nodeEnv: process.env.NODE_ENV || "development",
@@ -100,35 +151,13 @@ const env = {
   resolveFrontendUrl,
   isLocalhostUrl,
   normalizeBaseUrl,
+  getAiEnvConfig,
   brevo: {
     apiKey: process.env.BREVO_API_KEY || "",
     senderEmail: process.env.BREVO_SENDER_EMAIL || "",
     senderName: process.env.BREVO_SENDER_NAME || "MedAssist"
   },
-  ai: {
-    provider: (
-      process.env.AI_PROVIDER ||
-      (process.env.GROQ_API_KEY || (process.env.AI_API_KEY || "").trim().startsWith("gsk_")
-        ? "groq"
-        : process.env.GEMINI_API_KEY
-          ? "gemini"
-          : process.env.OPENAI_API_KEY
-            ? "openai"
-            : "gemini")
-    )
-      .trim()
-      .toLowerCase(),
-    apiKey: (
-      process.env.AI_API_KEY ||
-      process.env.GROQ_API_KEY ||
-      process.env.GEMINI_API_KEY ||
-      process.env.OPENAI_API_KEY ||
-      ""
-    ).trim(),
-    model: (process.env.AI_MODEL || "").trim(),
-    baseUrl: (process.env.AI_BASE_URL || "").trim(),
-    timeoutMs: Math.max(5000, parseInt(process.env.AI_TIMEOUT_MS || "25000", 10) || 25000)
-  }
+  ai: getAiEnvConfig()
 };
 
 module.exports = env;
